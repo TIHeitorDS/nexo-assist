@@ -9,13 +9,11 @@ const NAV_ITEMS = [
     href: "/chat",
     label: "Atendimento",
     icon: MessageSquare,
-    prefetch: undefined,
   },
   {
     href: "/profile",
     label: "Meu perfil",
     icon: UserRound,
-    prefetch: false as const,
   },
 ];
 
@@ -24,14 +22,13 @@ export default function EmployeeNav() {
 
   return (
     <nav aria-label="Navegação principal" className="flex flex-col gap-0.5">
-      {NAV_ITEMS.map(({ href, label, icon: Icon, prefetch }) => {
+      {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
         const isActive = pathname === href || pathname.startsWith(`${href}/`);
 
         return (
           <Link
             key={href}
             href={href}
-            prefetch={prefetch}
             aria-current={isActive ? "page" : undefined}
             className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors ${
               isActive
