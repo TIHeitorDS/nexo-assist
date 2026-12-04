@@ -23,13 +23,20 @@ export default function TicketCard({
   description,
   fields,
   showConfirmationActions = false,
+  draftState = "pending",
+  onConfirm,
+  onEdit,
+  onCancel,
 }: TicketCardProps) {
   const gridColsClass = fields.length === 4 ? "grid-cols-4" : "grid-cols-3";
+  const isCancelled = draftState === "cancelled";
 
   return (
     <article
       aria-label={`${kind} ${code}`}
-      className="w-full overflow-hidden rounded-2xl border border-ink/9 bg-paper shadow-[0_1px_2px_rgb(27_36_49/0.05),0_6px_18px_rgb(27_36_49/0.04)]"
+      className={`w-full overflow-hidden rounded-2xl border border-ink/9 bg-paper shadow-[0_1px_2px_rgb(27_36_49/0.05),0_6px_18px_rgb(27_36_49/0.04)] transition-opacity ${
+        isCancelled ? "opacity-65" : ""
+      }`}
     >
       <div className="flex flex-col gap-1.5 px-4.5 pt-4 pb-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5 text-[12.5px]">
@@ -94,10 +101,11 @@ export default function TicketCard({
         </dl>
       </div>
 
-      {showConfirmationActions && (
+      {showConfirmationActions && draftState === "pending" && (
         <div className="flex items-center gap-1.5 border-t border-rule bg-desk py-2 pr-3.5 pl-2">
           <button
             type="button"
+            onClick={onConfirm}
             className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-cta pr-2.5 pl-3.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-primary-hover"
           >
             <span>Confirmar</span>
@@ -108,6 +116,7 @@ export default function TicketCard({
 
           <button
             type="button"
+            onClick={onEdit}
             className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-ink/12 bg-paper px-3.5 text-[13.5px] font-medium text-ink shadow-[0_1px_2px_rgb(27_36_49/0.05)] transition-colors hover:bg-card"
           >
             Editar
@@ -115,6 +124,7 @@ export default function TicketCard({
 
           <button
             type="button"
+            onClick={onCancel}
             className="inline-flex h-9 cursor-pointer items-center rounded-lg px-3.5 text-[13.5px] font-medium text-ink-2 transition-colors hover:bg-ink/5"
           >
             Cancelar

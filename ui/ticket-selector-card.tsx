@@ -9,7 +9,11 @@ const STATUS_DOT_CLASSES: Record<TicketStatusTone, string> = {
   success: "bg-success",
 };
 
-export default function TicketSelectorCard({ items }: TicketSelectorCardProps) {
+export default function TicketSelectorCard({
+  items,
+  selectedCode,
+  onSelect,
+}: TicketSelectorCardProps) {
   return (
     <div
       role="radiogroup"
@@ -25,46 +29,55 @@ export default function TicketSelectorCard({ items }: TicketSelectorCardProps) {
             statusTone,
             date,
             selected = false,
-          }) => (
-            <button
-              key={code}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              className={`flex h-11.5 w-full cursor-pointer items-center gap-3.5 px-4 text-left transition-colors ${
-                selected ? "bg-cta/4" : "bg-paper hover:bg-desk/60"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`size-4 shrink-0 rounded-full bg-paper ${
-                  selected
-                    ? "border-[5px] border-cta"
-                    : "border-[1.5px] border-ink/20"
+          }) => {
+            const isSelected = selectedCode
+              ? selectedCode === code
+              : selected;
+
+            return (
+              <button
+                key={code}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => onSelect?.(code)}
+                className={`flex h-11.5 w-full cursor-pointer items-center gap-3.5 px-4 text-left transition-colors ${
+                  isSelected ? "bg-cta/4" : "bg-paper hover:bg-desk/60"
                 }`}
-              />
-
-              <span className="shrink-0 text-[12.5px] font-medium text-ink-3">
-                {code}
-              </span>
-
-              <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium text-ink">
-                {title}
-              </span>
-
-              <span className="inline-flex shrink-0 items-center gap-1.5">
+              >
                 <span
                   aria-hidden="true"
-                  className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASSES[statusTone]}`}
+                  className={`size-4 shrink-0 rounded-full bg-paper ${
+                    isSelected
+                      ? "border-[5px] border-cta"
+                      : "border-[1.5px] border-ink/20"
+                  }`}
                 />
-                <span className="text-[12.5px] text-ink-3">{statusLabel}</span>
-              </span>
 
-              <span className="w-11 shrink-0 text-right text-[12.5px] text-ink-3">
-                {date}
-              </span>
-            </button>
-          ),
+                <span className="shrink-0 text-[12.5px] font-medium text-ink-3">
+                  {code}
+                </span>
+
+                <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium text-ink">
+                  {title}
+                </span>
+
+                <span className="inline-flex shrink-0 items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASSES[statusTone]}`}
+                  />
+                  <span className="text-[12.5px] text-ink-3">
+                    {statusLabel}
+                  </span>
+                </span>
+
+                <span className="w-11 shrink-0 text-right text-[12.5px] text-ink-3">
+                  {date}
+                </span>
+              </button>
+            );
+          },
         )}
       </div>
     </div>
