@@ -1,23 +1,4 @@
-export type TicketTone = "warning" | "primary" | "success" | "neutral";
-
-export interface TicketCardField {
-  label: string;
-  value: string;
-  dotTone?: TicketTone;
-  valueTone?: "default" | "warning";
-  note?: string;
-}
-
-export interface TicketCardProps {
-  kind: string;
-  code: string;
-  statusLabel: string;
-  statusTone?: TicketTone;
-  title: string;
-  description: string;
-  fields: readonly TicketCardField[];
-  showConfirmationActions?: boolean;
-}
+import type { TicketCardProps, TicketTone } from "@/types/definitions";
 
 const DOT_TONE_CLASSES: Record<TicketTone, string> = {
   warning: "bg-warning",

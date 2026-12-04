@@ -1,23 +1,13 @@
-export type TicketStatusTone = "warning" | "primary" | "success";
-
-export interface TicketSelectorItem {
-  code: string;
-  title: string;
-  statusLabel: string;
-  statusTone: TicketStatusTone;
-  date: string;
-  selected?: boolean;
-}
+import type {
+  TicketSelectorCardProps,
+  TicketStatusTone,
+} from "@/types/definitions";
 
 const STATUS_DOT_CLASSES: Record<TicketStatusTone, string> = {
   warning: "bg-warning",
   primary: "bg-primary",
   success: "bg-success",
 };
-
-interface TicketSelectorCardProps {
-  items: readonly TicketSelectorItem[];
-}
 
 export default function TicketSelectorCard({ items }: TicketSelectorCardProps) {
   return (

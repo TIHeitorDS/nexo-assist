@@ -1,14 +1,8 @@
 "use client";
 
+import type { InputFieldProps } from "@/types/definitions";
 import { Eye, EyeOff } from "lucide-react";
-import { ComponentProps, ReactNode, useState } from "react";
-
-interface InputFieldProps extends ComponentProps<"input"> {
-  label: string;
-  id: string;
-  icon?: ReactNode;
-  onForgotPassword?: () => void;
-}
+import { useState } from "react";
 
 export default function InputField({
   label,

@@ -1,14 +1,6 @@
+import type { BubbleRole, StatItem, StatusTone } from "@/types/definitions";
 import SignInForm from "@/ui/signin-form";
 import type { ReactNode } from "react";
-
-type StatusTone = "warning" | "success";
-type BubbleRole = "user" | "assistant";
-
-interface StatItem {
-  value: string;
-  label: string;
-  statusTone?: StatusTone;
-}
 
 const STATS: StatItem[] = [
   { value: "8 s", label: "primeira resposta, em média" },

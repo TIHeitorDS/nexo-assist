@@ -1,9 +1,5 @@
+import type { ChatComposerProps } from "@/types/definitions";
 import { ArrowUp } from "lucide-react";
-
-interface ChatComposerProps {
-  messageCount?: number;
-  maxMessages?: number;
-}
 
 export default function ChatComposer({
   messageCount = 18,

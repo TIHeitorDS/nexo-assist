@@ -1,8 +1,5 @@
-import {
-  CHAT_MESSAGES,
-  type AgentBlock,
-  type ChatMessage,
-} from "@/data/chat-thread-data";
+import { CHAT_MESSAGES } from "@/data/chat-thread-data";
+import type { AgentBlock, ChatMessageThreadProps } from "@/types/definitions";
 import TicketCard from "@/ui/ticket-card";
 import TicketSelectorCard from "@/ui/ticket-selector-card";
 import { Check } from "lucide-react";
@@ -67,10 +64,6 @@ function renderAgentBlock(block: AgentBlock, key: string) {
     case "ticket-selector":
       return <TicketSelectorCard key={key} items={block.items} />;
   }
-}
-
-interface ChatMessageThreadProps {
-  messages?: readonly ChatMessage[];
 }
 
 export default function ChatMessageThread({

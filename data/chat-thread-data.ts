@@ -1,39 +1,4 @@
-import type { TicketCardProps } from "@/ui/ticket-card";
-import type { TicketSelectorItem } from "@/ui/ticket-selector-card";
-
-export interface AgentOption {
-  label: string;
-  selected?: boolean;
-}
-
-export type AgentBlock =
-  | {
-      type: "bubble";
-      text: string;
-      question?: string;
-      options?: readonly AgentOption[];
-    }
-  | {
-      type: "ticket-card";
-      card: TicketCardProps;
-    }
-  | {
-      type: "ticket-selector";
-      items: readonly TicketSelectorItem[];
-    };
-
-export type ChatMessage =
-  | {
-      id: string;
-      role: "user";
-      text: string;
-    }
-  | {
-      id: string;
-      role: "assistant";
-      steps: readonly string[];
-      blocks: readonly AgentBlock[];
-    };
+import type { ChatMessage } from "@/types/definitions";
 
 export const CHAT_MESSAGES: readonly ChatMessage[] = [
   {

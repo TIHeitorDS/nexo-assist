@@ -1,10 +1,5 @@
+import type { EmployeeTopBarProps } from "@/types/definitions";
 import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
-
-interface EmployeeTopBarProps {
-  currentLabel: string;
-  statusSlot?: ReactNode;
-}
 
 export default function EmployeeTopBar({
   currentLabel,

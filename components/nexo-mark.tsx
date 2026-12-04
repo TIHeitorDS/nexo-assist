@@ -1,6 +1,4 @@
-interface NexoMarkProps {
-  className?: string;
-}
+import type { NexoMarkProps } from "@/types/definitions";
 
 export default function NexoMark({
   className = "w-5 h-4.25 shrink-0",

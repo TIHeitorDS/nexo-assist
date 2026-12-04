@@ -1,9 +1,5 @@
+import type { CheckboxProps } from "@/types/definitions";
 import { Check } from "lucide-react";
-import { ComponentProps } from "react";
-
-interface CheckboxProps extends Omit<ComponentProps<"input">, "type"> {
-  label?: string;
-}
 
 export default function Checkbox({
   label,
