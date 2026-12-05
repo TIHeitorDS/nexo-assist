@@ -5,15 +5,12 @@ import {
 } from "../data/service-desk-rules";
 import { SERVICE_TICKETS } from "../data/tickets-data";
 import type {
+  EnrichedEmployeeTicket,
   ServiceTicket,
-  ServiceTicketAffectedScope,
   ServiceTicketCategory,
-  ServiceTicketPriority,
-  ServiceTicketStatus,
-  ServiceTicketType,
-  ServiceTicketUpdate,
-  TicketTone,
 } from "../types/definitions";
+
+export type { EnrichedEmployeeTicket };
 
 export type EmployeeTicketStatusScope = "open" | "resolved" | "all";
 
@@ -23,38 +20,6 @@ export interface GetEmployeeTicketsParams {
   statusScope?: EmployeeTicketStatusScope;
   category?: ServiceTicketCategory;
   referenceDate?: Date;
-}
-
-export interface EnrichedEmployeeTicket {
-  code: string;
-  type: ServiceTicketType;
-  typeLabel: string;
-  title: string;
-  description: string;
-  category: ServiceTicketCategory;
-  priority: ServiceTicketPriority;
-  priorityLabel: string;
-  affected: ServiceTicketAffectedScope;
-  affectedLabel: string;
-  status: ServiceTicketStatus;
-  statusLabel: string;
-  statusTone: TicketTone;
-  isOpen: boolean;
-  createdAt: string;
-  updatedAt: string;
-  resolvedAt: string | null;
-  openedAt: string;
-  updatedAtLabel: string;
-  resolvedAtLabel: string | null;
-  slaLabel: string;
-  slaDueLabel: string | null;
-  slaBusinessHoursOnly: boolean;
-  isOverdue: boolean;
-  canReopen: boolean;
-  daysSinceResolved: number | null;
-  lastEvent: string;
-  lastEventTime: string;
-  updates: ServiceTicketUpdate[];
 }
 
 export interface EmployeeTicketsSummary {
@@ -128,35 +93,20 @@ function enrichTicket(
     referenceDate,
   );
 
+  const { employeeId: _employeeId, ...ticketBase } = ticket;
+  void _employeeId;
+
   return {
-    code: ticket.code,
-    type: ticket.type,
+    ...ticketBase,
     typeLabel: typeInfo.label,
-    title: ticket.title,
-    description: ticket.description,
-    category: ticket.category,
-    priority: ticket.priority,
-    priorityLabel: ticket.priorityLabel,
-    affected: ticket.affected,
-    affectedLabel: ticket.affectedLabel,
-    status: ticket.status,
-    statusLabel: ticket.statusLabel,
-    statusTone: ticket.statusTone,
     isOpen,
-    createdAt: ticket.createdAt,
-    updatedAt: ticket.updatedAt,
     resolvedAt: ticket.resolvedAt ?? null,
-    openedAt: ticket.openedAt,
-    updatedAtLabel: ticket.updatedAtLabel,
     resolvedAtLabel: ticket.resolvedAtLabel ?? null,
     slaLabel: slaRule.slaLabel,
     slaDueLabel: ticket.slaDueLabel ?? null,
     slaBusinessHoursOnly: slaRule.businessHoursOnly,
-    isOverdue: ticket.isOverdue,
     canReopen,
     daysSinceResolved,
-    lastEvent: ticket.lastEvent,
-    lastEventTime: ticket.lastEventTime,
     updates: ticket.updates.map((update) => ({ ...update })),
   };
 }

@@ -1,23 +1,25 @@
 import type {
   TicketSelectorCardProps,
-  TicketStatusTone,
+  TicketTone,
 } from "@/types/definitions";
 
-const STATUS_DOT_CLASSES: Record<TicketStatusTone, string> = {
+const STATUS_DOT_CLASSES: Record<TicketTone, string> = {
   warning: "bg-warning",
   primary: "bg-primary",
   success: "bg-success",
+  neutral: "bg-ink/40",
 };
 
 export default function TicketSelectorCard({
   items,
   selectedCode,
+  disabled = false,
   onSelect,
 }: TicketSelectorCardProps) {
   return (
     <div
       role="radiogroup"
-      aria-label="Chamados abertos"
+      aria-label="Chamados"
       className="w-full overflow-hidden rounded-2xl border border-ink/9 bg-paper shadow-[0_1px_2px_rgb(27_36_49/0.05),0_6px_18px_rgb(27_36_49/0.04)]"
     >
       <div className="divide-y divide-rule">
@@ -40,9 +42,16 @@ export default function TicketSelectorCard({
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
+                disabled={disabled}
                 onClick={() => onSelect?.(code)}
-                className={`flex h-11.5 w-full cursor-pointer items-center gap-3.5 px-4 text-left transition-colors ${
-                  isSelected ? "bg-cta/4" : "bg-paper hover:bg-desk/60"
+                className={`flex h-11.5 w-full items-center gap-3.5 px-4 text-left transition-colors ${
+                  disabled ? "cursor-default" : "cursor-pointer"
+                } ${
+                  isSelected
+                    ? "bg-cta/4"
+                    : disabled
+                      ? "bg-paper"
+                      : "bg-paper hover:bg-desk/60"
                 }`}
               >
                 <span

@@ -57,7 +57,7 @@ export interface EmployeeTopBarProps {
 
 // Tickets
 export type TicketTone = "warning" | "primary" | "success" | "neutral";
-export type TicketStatusTone = "warning" | "primary" | "success";
+export type TicketDraftState = "pending" | "confirmed" | "cancelled";
 
 export interface TicketCardField {
   label: string;
@@ -67,75 +67,48 @@ export interface TicketCardField {
   note?: string;
 }
 
-export interface TicketCardProps {
-  kind: string;
-  code: string;
-  statusLabel: string;
-  statusTone?: TicketTone;
-  title: string;
-  description: string;
-  fields: readonly TicketCardField[];
-  showConfirmationActions?: boolean;
+export interface TicketDraftData extends ServiceTicketOpening {
+  draftCode: string;
+  slaNote?: string;
 }
+
+export type TicketCardProps =
+  | {
+      ticket: EnrichedEmployeeTicket;
+      draft?: never;
+    }
+  | {
+      ticket?: never;
+      draft: TicketDraftData;
+      draftState?: TicketDraftState;
+      onConfirm?: () => void;
+      onEdit?: () => void;
+      onCancel?: () => void;
+    };
 
 export interface TicketSelectorItem {
   code: string;
   title: string;
   statusLabel: string;
-  statusTone: TicketStatusTone;
+  statusTone: TicketTone;
   date: string;
   selected?: boolean;
 }
 
 export interface TicketSelectorCardProps {
   items: readonly TicketSelectorItem[];
+  selectedCode?: string;
+  disabled?: boolean;
+  onSelect?: (code: string) => void;
 }
 
 // Chat
-export interface AgentOption {
-  label: string;
-  selected?: boolean;
-}
-
-export type AgentBlock =
-  | {
-      type: "bubble";
-      text: string;
-      question?: string;
-      options?: readonly AgentOption[];
-    }
-  | {
-      type: "ticket-card";
-      card: TicketCardProps;
-    }
-  | {
-      type: "ticket-selector";
-      items: readonly TicketSelectorItem[];
-    };
-
-export type ChatMessage =
-  | {
-      id: string;
-      role: "user";
-      text: string;
-    }
-  | {
-      id: string;
-      role: "assistant";
-      steps: readonly string[];
-      blocks: readonly AgentBlock[];
-    };
-
 export interface ChatComposerProps {
   messageCount?: number;
   maxMessages?: number;
   disabled?: boolean;
   placeholder?: string;
   onSend?: (text: string) => void;
-}
-
-export interface ChatMessageThreadProps {
-  messages?: readonly ChatMessage[];
 }
 
 // Employees & Analyst
@@ -224,6 +197,22 @@ export interface ServiceTicket extends ServiceTicketOpening {
   lastEventTime: string;
   updates: readonly ServiceTicketUpdate[];
 }
+
+export type EnrichedEmployeeTicket = Omit<
+  ServiceTicket,
+  "employeeId" | "resolvedAt" | "slaDueLabel" | "resolvedAtLabel" | "updates"
+> & {
+  typeLabel: string;
+  isOpen: boolean;
+  resolvedAt: string | null;
+  resolvedAtLabel: string | null;
+  slaLabel: string;
+  slaDueLabel: string | null;
+  slaBusinessHoursOnly: boolean;
+  canReopen: boolean;
+  daysSinceResolved: number | null;
+  updates: ServiceTicketUpdate[];
+};
 
 export interface ServiceDeskSlaRule {
   priority: ServiceTicketPriority;
