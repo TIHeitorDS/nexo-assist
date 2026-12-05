@@ -1,10 +1,41 @@
+import { signOutAction } from "@/app/actions/auth";
 import NexoMark from "@/components/nexo-mark";
-import { CURRENT_ANALYST } from "@/data/employees-data";
-import { MessageCircle } from "lucide-react";
+import { requireCurrentAnalyst } from "@/lib/auth";
+import { LogOut, MessageCircle } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 
 interface AnalystRailProps {
   unreadBadgeCount?: number;
+}
+
+function AnalystRailAvatarFallback() {
+  return (
+    <div
+      aria-hidden="true"
+      className="size-9 animate-pulse rounded-full bg-paper"
+    />
+  );
+}
+
+async function AnalystRailAvatar() {
+  const analyst = await requireCurrentAnalyst();
+
+  return (
+    <div
+      title={`${analyst.name} · ${analyst.team} (${analyst.email})`}
+      aria-label={`Atendente ${analyst.name}, disponível`}
+      className="relative flex size-9 items-center justify-center rounded-full bg-primary-soft text-[12.5px] font-bold text-primary-text"
+    >
+      <span>{analyst.initials}</span>
+      {analyst.available && (
+        <span
+          aria-hidden="true"
+          className="absolute right-0 bottom-0 size-2.5 rounded-full bg-success ring-2 ring-desk"
+        />
+      )}
+    </div>
+  );
 }
 
 export default function AnalystRail({
@@ -44,20 +75,21 @@ export default function AnalystRail({
         </Link>
       </nav>
 
-      <div className="mt-auto">
-        <div
-          title={`${CURRENT_ANALYST.name} · ${CURRENT_ANALYST.team} (${CURRENT_ANALYST.email})`}
-          aria-label={`Atendente ${CURRENT_ANALYST.name}, disponível`}
-          className="relative flex size-9 items-center justify-center rounded-full bg-primary-soft text-[12.5px] font-bold text-primary-text"
-        >
-          <span>{CURRENT_ANALYST.initials}</span>
-          {CURRENT_ANALYST.available && (
-            <span
-              aria-hidden="true"
-              className="absolute right-0 bottom-0 size-2.5 rounded-full bg-success ring-2 ring-desk"
-            />
-          )}
-        </div>
+      <div className="mt-auto flex flex-col items-center gap-2.5">
+        <form action={signOutAction}>
+          <button
+            type="submit"
+            title="Sair"
+            aria-label="Sair"
+            className="flex size-9 cursor-pointer items-center justify-center rounded-xl text-ink-3 transition-colors hover:bg-paper hover:text-ink"
+          >
+            <LogOut aria-hidden="true" className="size-4 shrink-0" />
+          </button>
+        </form>
+
+        <Suspense fallback={<AnalystRailAvatarFallback />}>
+          <AnalystRailAvatar />
+        </Suspense>
       </div>
     </aside>
   );

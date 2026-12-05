@@ -1,6 +1,9 @@
+import type { ProfileAccountCardProps } from "@/types/definitions";
 import { Lock } from "lucide-react";
 
-export default function ProfileAccountCard() {
+export default function ProfileAccountCard({
+  employee,
+}: ProfileAccountCardProps) {
   return (
     <section
       aria-label="Dados da conta"
@@ -10,7 +13,7 @@ export default function ProfileAccountCard() {
         <div className="flex items-center gap-4 px-6 py-5">
           <dt className="w-40 shrink-0 text-[13.5px] text-ink-3">Nome</dt>
           <dd className="min-w-0 flex-1 text-[14.5px] font-medium text-ink">
-            Ana Souza
+            {employee.name}
           </dd>
         </div>
 
@@ -20,7 +23,7 @@ export default function ProfileAccountCard() {
           </dt>
           <dd className="flex min-w-0 flex-1 items-center justify-between gap-4">
             <span className="truncate text-[14.5px] font-medium text-ink">
-              ana.souza@nexo.com.br
+              {employee.email}
             </span>
             <span className="inline-flex shrink-0 items-center gap-1.25 text-[12.5px] text-ink-3">
               <Lock aria-hidden="true" className="size-3.25 shrink-0" />

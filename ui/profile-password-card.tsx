@@ -1,6 +1,9 @@
+import type { ProfilePasswordCardProps } from "@/types/definitions";
 import { KeyRound, Mail, RotateCcwKey } from "lucide-react";
 
-export default function ProfilePasswordCard() {
+export default function ProfilePasswordCard({
+  employee,
+}: ProfilePasswordCardProps) {
   return (
     <section
       aria-label="Segurança da senha"
@@ -34,7 +37,7 @@ export default function ProfilePasswordCard() {
       <div className="flex items-center gap-2 border-t border-rule bg-desk px-6 py-3 text-[13px] text-ink-3">
         <Mail aria-hidden="true" className="size-3.5 shrink-0 text-ink-3" />
         <span>
-          Enviaremos um link de redefinição para ana.souza@nexo.com.br.
+          Enviaremos um link de redefinição para {employee.email}.
         </span>
       </div>
     </section>

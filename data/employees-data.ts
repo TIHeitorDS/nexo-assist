@@ -1,4 +1,8 @@
-import type { AnalystProfile, Employee } from "@/types/definitions";
+import type {
+  AnalystProfile,
+  AuthSession,
+  Employee,
+} from "@/types/definitions";
 
 export const CURRENT_ANALYST: AnalystProfile = {
   id: "analyst-heitor-claudino",
@@ -113,3 +117,42 @@ export const EMPLOYEES: readonly Employee[] = [
 export const EMPLOYEES_BY_ID: Record<string, Employee> = Object.fromEntries(
   EMPLOYEES.map((employee) => [employee.id, employee]),
 );
+
+export function findEmployeeByEmail(email: string): Employee | undefined {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return undefined;
+  return EMPLOYEES.find(
+    (employee) => employee.email.toLowerCase() === normalized,
+  );
+}
+
+export function findAccountByEmail(email: string): AuthSession | undefined {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return undefined;
+
+  const employee = findEmployeeByEmail(normalized);
+  if (employee) {
+    return { role: "employee", employee };
+  }
+
+  if (CURRENT_ANALYST.email.toLowerCase() === normalized) {
+    return { role: "analyst", analyst: CURRENT_ANALYST };
+  }
+
+  return undefined;
+}
+
+export function findAccountById(id: string): AuthSession | undefined {
+  if (!id) return undefined;
+
+  if (id === CURRENT_ANALYST.id) {
+    return { role: "analyst", analyst: CURRENT_ANALYST };
+  }
+
+  const employee = EMPLOYEES_BY_ID[id];
+  if (employee) {
+    return { role: "employee", employee };
+  }
+
+  return undefined;
+}

@@ -1,6 +1,28 @@
+import { requireCurrentEmployee } from "@/lib/auth";
 import EmployeeTopBar from "@/ui/employee-top-bar";
 import ProfileAccountCard from "@/ui/profile-account-card";
 import ProfilePasswordCard from "@/ui/profile-password-card";
+import { Suspense } from "react";
+
+function ProfileCardsFallback() {
+  return (
+    <div aria-hidden="true" className="flex flex-col gap-8">
+      <div className="h-31 w-full animate-pulse rounded-2xl border border-rule bg-desk" />
+      <div className="h-34 w-full animate-pulse rounded-2xl border border-rule bg-desk" />
+    </div>
+  );
+}
+
+async function EmployeeProfileCards() {
+  const employee = await requireCurrentEmployee();
+
+  return (
+    <>
+      <ProfileAccountCard employee={employee} />
+      <ProfilePasswordCard employee={employee} />
+    </>
+  );
+}
 
 export default function EmployeeProfilePage() {
   return (
@@ -18,8 +40,9 @@ export default function EmployeeProfilePage() {
             </p>
           </div>
 
-          <ProfileAccountCard />
-          <ProfilePasswordCard />
+          <Suspense fallback={<ProfileCardsFallback />}>
+            <EmployeeProfileCards />
+          </Suspense>
         </div>
       </main>
     </>

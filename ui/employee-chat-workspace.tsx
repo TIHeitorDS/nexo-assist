@@ -5,9 +5,11 @@ import ChatMessageThread from "@/ui/chat-message-thread";
 import EmployeeTopBar from "@/ui/employee-top-bar";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 export default function EmployeeChatWorkspace() {
+  const router = useRouter();
   const { messages, setMessages, sendMessage, status } = useChat({
     transport: new DefaultChatTransport({
       api: "/api/chat",
@@ -32,13 +34,31 @@ export default function EmployeeChatWorkspace() {
   });
 
   useEffect(() => {
+    let active = true;
+
     const fetchMessages = async () => {
       const res = await fetch("/api/chat");
+      if (!active) return;
+
+      if (res.status === 401) {
+        router.replace("/");
+        return;
+      }
+
+      if (!res.ok) return;
+
       const data = await res.json();
-      setMessages(data);
+      if (active && Array.isArray(data)) {
+        setMessages(data);
+      }
     };
+
     fetchMessages();
-  }, [setMessages]);
+
+    return () => {
+      active = false;
+    };
+  }, [router, setMessages]);
 
   const userMessageCount = messages.filter((m) => m.role === "user").length;
 

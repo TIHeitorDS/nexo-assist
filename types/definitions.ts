@@ -10,6 +10,29 @@ export interface StatItem {
   statusTone?: StatusTone;
 }
 
+export type AuthSession =
+  | {
+      role: "employee";
+      employee: Employee;
+    }
+  | {
+      role: "analyst";
+      analyst: AnalystProfile;
+    };
+
+export interface SignInState {
+  error?: string;
+  email?: string;
+}
+
+export interface ProfileAccountCardProps {
+  employee: Employee;
+}
+
+export interface ProfilePasswordCardProps {
+  employee: Employee;
+}
+
 // Reusable UI components
 export interface CheckboxProps extends Omit<ComponentProps<"input">, "type"> {
   label?: string;

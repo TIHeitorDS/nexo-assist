@@ -1,7 +1,8 @@
+import { signOutAction } from "@/app/actions/auth";
 import NexoMark from "@/components/nexo-mark";
+import { requireCurrentEmployee } from "@/lib/auth";
 import EmployeeNav from "@/ui/employee-nav";
 import { LogOut, MessageSquare, UserRound } from "lucide-react";
-import Link from "next/link";
 import { Suspense } from "react";
 
 function EmployeeNavFallback() {
@@ -16,6 +17,48 @@ function EmployeeNavFallback() {
         <span>Meu perfil</span>
       </div>
     </nav>
+  );
+}
+
+function EmployeeSidebarUserFallback() {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex items-center gap-2.5 border-t border-rule px-2 pt-3.5 pb-1"
+    >
+      <div className="size-8.5 shrink-0 animate-pulse rounded-full bg-desk" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="h-3.5 w-24 animate-pulse rounded bg-desk" />
+        <div className="h-3 w-32 animate-pulse rounded bg-desk" />
+      </div>
+    </div>
+  );
+}
+
+async function EmployeeSidebarUser() {
+  const employee = await requireCurrentEmployee();
+
+  return (
+    <div className="flex items-center gap-2.5 border-t border-rule px-2 pt-3.5 pb-1">
+      <div
+        aria-hidden="true"
+        style={{
+          backgroundColor: employee.avatarBg,
+          color: employee.avatarText,
+        }}
+        className="flex size-8.5 shrink-0 items-center justify-center rounded-full text-[12.5px] font-bold"
+      >
+        {employee.initials}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-px">
+        <span className="truncate text-[13.5px] font-semibold text-ink">
+          {employee.name}
+        </span>
+        <span className="truncate text-[11.5px] text-ink-3">
+          {employee.email}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -36,30 +79,19 @@ export default function EmployeeSidebar() {
       </Suspense>
 
       <div className="mt-auto flex flex-col">
-        <div className="flex items-center gap-2.5 border-t border-rule px-2 pt-3.5 pb-1">
-          <div
-            aria-hidden="true"
-            className="flex size-8.5 shrink-0 items-center justify-center rounded-full bg-primary-soft text-[12.5px] font-bold text-primary-text"
-          >
-            AS
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-px">
-            <span className="truncate text-[13.5px] font-semibold text-ink">
-              Ana Souza
-            </span>
-            <span className="truncate text-[11.5px] text-ink-3">
-              ana.souza@nexo.com.br
-            </span>
-          </div>
-        </div>
+        <Suspense fallback={<EmployeeSidebarUserFallback />}>
+          <EmployeeSidebarUser />
+        </Suspense>
 
-        <Link
-          href="/"
-          className="flex h-8.5 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium text-ink-2 transition-colors hover:bg-desk"
-        >
-          <LogOut aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
-          <span>Sair</span>
-        </Link>
+        <form action={signOutAction}>
+          <button
+            type="submit"
+            className="flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium text-ink-2 transition-colors hover:bg-desk"
+          >
+            <LogOut aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+            <span>Sair</span>
+          </button>
+        </form>
       </div>
     </aside>
   );
