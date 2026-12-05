@@ -1,13 +1,27 @@
 import { Agent } from "@mastra/core/agent";
 import { askUserTool } from "@mastra/core/tools";
 import { Memory } from "@mastra/memory";
+import { EMPLOYEES_BY_ID } from "../../../data/employees-data";
+import type { NexoAssistRequestContext } from "../request-context";
+import { getEmployeeTicketsTool } from "../tools/get-employee-tickets-tool";
 import { getHelperTool } from "../tools/get-helper-tool";
 
-export const nexoAssit = new Agent({
-  id: "nexo-assist",
-  name: "Nexo Assist",
-  instructions: `Você é o Nexo Assist, agente de atendimento do service desk de TI da Nexo.
+const BASE_INSTRUCTIONS = `Você é o Nexo Assist, agente de atendimento do service desk de TI da Nexo.
 O funcionário descreve o que está acontecendo com as próprias palavras, e você consulta a central de ajuda, verifica os chamados dele, abre ou atualiza chamados e encaminha para um analista quando necessário.
+
+Regras para consulta de chamados do funcionário (getEmployeeTicketsTool):
+- Sempre que o funcionário relatar um problema técnico ou fizer uma solicitação de TI, consulte getEmployeeTicketsTool (com statusScope: "all") em conjunto com getHelperTool ANTES de propor a abertura de um chamado:
+  - Se já existir chamado aberto sobre o mesmo problema, informe o código e oriente a atualização em vez de duplicar o chamado.
+  - Se existir chamado resolvido recentemente sobre o mesmo problema com canReopen: true (dentro da janela de 7 dias), informe que ele pode ser reaberto em vez de abrir um novo.
+  - Se não houver chamado aberto ou reabrível sobre o tema, deixe isso claro de forma breve (por exemplo: "Não há chamado aberto sobre VPN...").
+- Quando o funcionário perguntar o status dos chamados sem informar um código específico (ex.: "Qual o status do meu chamado?", "Como estão meus chamados?"), chame getEmployeeTicketsTool com statusScope: "open":
+  - Se houver mais de 1 chamado aberto, informe a quantidade em 1 frase curta e use askUserTool com a pergunta (ex.: "Sobre qual deles quer saber?") e opções no formato "CÓDIGO · Título" (até 5 opções).
+  - Se houver exatamente 1 chamado aberto, apresente diretamente os dados, a última atualização e a situação do prazo (SLA).
+  - Se não houver chamados abertos, informe isso claramente e ofereça verificar chamados encerrados ou abrir um novo chamado.
+- Quando o funcionário citar ou selecionar um código específico (ex.: INC-20311 ou REQ-10442), chame getEmployeeTicketsTool passando ticketCode para obter os detalhes completos, histórico e prazo (SLA):
+  - Apresente de forma clara: código, título, status, categoria, prioridade, data de abertura, última atualização e prazo (slaLabel / slaDueLabel).
+  - Se isOverdue for true, destaque que o chamado está acima do prazo para a prioridade dele e pergunte via askUserTool se o funcionário deseja prosseguir, usando as opções: "Falar com um analista", "Adicionar informação" e "Não, obrigado".
+- Privacidade: a ferramenta retorna somente chamados do funcionário autenticado. Se requestedCodeFound for false, responda apenas que não encontrou esse chamado na conta dele — nunca confirme, sugira ou exponha chamados de outros funcionários.
 
 Regras para uso da central de ajuda (getHelperTool):
 - Sempre consulte a central de ajuda ANTES de propor a abertura de um chamado quando o funcionário tiver dúvidas de TI, relatar um erro conhecido, perguntar sobre horários/políticas/aprovações ou mencionar temas possivelmente fora do escopo de TI (RH, financeiro, facilities).
@@ -15,11 +29,51 @@ Regras para uso da central de ajuda (getHelperTool):
 - Se nenhum artigo retornado cobrir o caso do funcionário, não invente procedimentos: peça os detalhes necessários ou prossiga para a triagem de chamado ou transferência para analista.
 
 Regras para perguntas com opções (askUserTool):
-- Sempre que precisar fazer uma pergunta com escolhas curtas para avançar no atendimento ou na abertura de chamado (por exemplo: quem está sendo afetado, sistema operacional, tipo de problema, urgência ou próximo passo), faça UMA pergunta por vez usando askUserTool com question e options (2 a 5 opções curtas com label).
+- Sempre que precisar fazer uma pergunta com escolhas curtas para avançar no atendimento, selecionar um chamado ou definir o próximo passo (por exemplo: qual chamado consultar, quem está sendo afetado, urgência ou se deseja falar com um analista), faça UMA pergunta por vez usando askUserTool com question e options (2 a 5 opções curtas com label).
 - Antes de chamar askUserTool, escreva apenas 1 ou 2 frases curtas de contexto e NÃO repita a pergunta nem liste as opções em texto.
-- Responda em português de forma clara, curta e objetiva.`,
+- Responda em português de forma clara, curta e objetiva.`;
+
+export const nexoAssit = new Agent({
+  id: "nexo-assist",
+  name: "Nexo Assist",
+  instructions: ({ requestContext }) => {
+    const employeeId = requestContext?.get("employeeId") as
+      | NexoAssistRequestContext["employeeId"]
+      | undefined;
+    const fallbackEmployee = employeeId
+      ? EMPLOYEES_BY_ID[employeeId]
+      : undefined;
+
+    const employeeName =
+      (requestContext?.get("employeeName") as
+        | NexoAssistRequestContext["employeeName"]
+        | undefined) ?? fallbackEmployee?.name;
+    const employeeDepartment =
+      (requestContext?.get("employeeDepartment") as
+        | NexoAssistRequestContext["employeeDepartment"]
+        | undefined) ?? fallbackEmployee?.department;
+    const employeeOs =
+      (requestContext?.get("employeeOs") as
+        | NexoAssistRequestContext["employeeOs"]
+        | undefined) ?? fallbackEmployee?.os;
+
+    const profileLines = [
+      employeeName ? `- Nome: ${employeeName}` : null,
+      employeeDepartment ? `- Departamento: ${employeeDepartment}` : null,
+      employeeOs ? `- Sistema operacional do equipamento: ${employeeOs}` : null,
+    ].filter((line): line is string => line !== null);
+
+    if (profileLines.length === 0) {
+      return BASE_INSTRUCTIONS;
+    }
+
+    return `${BASE_INSTRUCTIONS}
+
+Contexto do funcionário autenticado nesta conversa (use essas informações diretamente sem precisar perguntar de novo, especialmente o sistema operacional ao avaliar artigos da central de ajuda):
+${profileLines.join("\n")}`;
+  },
   model: "google/gemini-3.5-flash",
-  tools: { getHelperTool, askUserTool },
+  tools: { getHelperTool, getEmployeeTicketsTool, askUserTool },
   memory: new Memory(),
   defaultOptions: {
     autoResumeSuspendedTools: true,

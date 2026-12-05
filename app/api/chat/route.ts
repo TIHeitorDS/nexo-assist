@@ -1,7 +1,9 @@
 import { getCurrentEmployee } from "@/lib/auth";
 import { mastra } from "@/src/mastra";
+import type { NexoAssistRequestContext } from "@/src/mastra/request-context";
 import { handleChatStream } from "@mastra/ai-sdk";
 import { toAISdkMessages } from "@mastra/ai-sdk/ui";
+import { RequestContext } from "@mastra/core/request-context";
 import { createUIMessageStreamResponse } from "ai";
 import { NextResponse } from "next/server";
 
@@ -19,8 +21,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  const params = await req.json();
+  const body = await req.json();
+  const { requestContext: _clientRequestContext, ...params } = body ?? {};
+  void _clientRequestContext;
+
   const { threadId, resourceId } = getEmployeeMemoryScope(employee.id);
+  const requestContext = new RequestContext<NexoAssistRequestContext>();
+  requestContext.set("employeeId", employee.id);
+  requestContext.set("employeeName", employee.name);
+  requestContext.set("employeeEmail", employee.email);
+  requestContext.set("employeeDepartment", employee.department);
+  requestContext.set("employeeOs", employee.os);
 
   const stream = await handleChatStream({
     mastra,
@@ -28,6 +39,7 @@ export async function POST(req: Request) {
     version: "v7",
     params: {
       ...params,
+      requestContext,
       memory: {
         ...params.memory,
         thread: threadId,
