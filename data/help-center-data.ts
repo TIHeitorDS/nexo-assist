@@ -78,7 +78,13 @@ export const HELP_CENTER_ARTICLES: readonly HelpCenterArticle[] = [
     category: "Hardware",
     content:
       "Monitores adicionais, teclados e headsets podem ser solicitados via requisição (REQ) com aprovação do gestor. O prazo de atendimento para prioridade baixa é de até 5 dias úteis.",
-    tags: ["monitor", "home office", "periféricos", "requisição", "equipamento"],
+    tags: [
+      "monitor",
+      "home office",
+      "periféricos",
+      "requisição",
+      "equipamento",
+    ],
     updatedAt: "01 out",
   },
   {

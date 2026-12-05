@@ -106,6 +106,9 @@ export type ChatMessage =
 export interface ChatComposerProps {
   messageCount?: number;
   maxMessages?: number;
+  disabled?: boolean;
+  placeholder?: string;
+  onSend?: (text: string) => void;
 }
 
 export interface ChatMessageThreadProps {
