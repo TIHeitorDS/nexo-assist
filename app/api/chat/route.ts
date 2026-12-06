@@ -1,6 +1,8 @@
 import { getCurrentEmployee } from "@/lib/auth";
 import {
+  MAX_SESSION_MESSAGES,
   appendEmployeeMessageWhilePaused,
+  countEmployeeSessionMessages,
   getConversationState,
   getEmployeeChatHistory,
   getEmployeeThreadScope,
@@ -84,6 +86,26 @@ export async function POST(req: Request) {
 
   if (conversationState.mode === "resolved_by_agent") {
     await resumeConversationForAgent(employee.id);
+  }
+
+  const isToolResume =
+    typeof params.runId === "string" &&
+    params.runId.trim().length > 0 &&
+    params.resumeData !== undefined;
+
+  if (!isToolResume) {
+    const userMessageCount = await countEmployeeSessionMessages(employee.id);
+
+    if (userMessageCount >= MAX_SESSION_MESSAGES) {
+      return NextResponse.json(
+        {
+          error: `Limite de ${MAX_SESSION_MESSAGES} mensagens nesta sessão atingido.`,
+          messageCount: userMessageCount,
+          maxMessages: MAX_SESSION_MESSAGES,
+        },
+        { status: 429 },
+      );
+    }
   }
 
   const { threadId, resourceId } = getEmployeeThreadScope(employee.id);

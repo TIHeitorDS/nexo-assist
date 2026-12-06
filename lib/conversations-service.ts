@@ -28,6 +28,7 @@ const CONVERSATIONS_STORE_SYMBOL = Symbol.for(
   "nexo-assist.conversations-store",
 );
 const TIME_ZONE = "America/Sao_Paulo";
+export const MAX_SESSION_MESSAGES = 30;
 const MODE_SORT_RANK: Record<ConversationMode, number> = {
   waiting_analyst: 0,
   assumed_by_analyst: 1,
@@ -934,6 +935,30 @@ export async function getConversationState(
   }
 
   return buildStateFromLocal(localRecord);
+}
+
+/**
+ * Consulta o histórico persistido no Mastra Memory pelo par (threadId, resourceId)
+ * e retorna quantas mensagens de usuário existem na sessão do funcionário.
+ */
+export async function countEmployeeSessionMessages(
+  employeeId: string,
+): Promise<number> {
+  const { threadId, resourceId } = getEmployeeThreadScope(employeeId);
+  const memory = await getAgentMemory();
+  if (!memory) return 0;
+
+  try {
+    const recalled = await memory.recall({
+      threadId,
+      resourceId,
+      perPage: false,
+    });
+
+    return (recalled.messages ?? []).filter((msg) => msg.role === "user").length;
+  } catch {
+    return 0;
+  }
 }
 
 /**
