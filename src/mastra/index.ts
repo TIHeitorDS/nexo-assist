@@ -1,6 +1,6 @@
 import { Mastra } from "@mastra/core/mastra";
 import { askUserTool } from "@mastra/core/tools";
-import { LibSQLStore } from "@mastra/libsql";
+import { MySQLStore } from "@mastra/mysql";
 import { nexoAssit } from "./agents/nexo-assist";
 import { createTicketTool } from "./tools/create-ticket-tool";
 import { getEmployeeTicketsTool } from "./tools/get-employee-tickets-tool";
@@ -16,8 +16,15 @@ export const mastra = new Mastra({
     updateTicketTool,
     askUserTool,
   },
-  storage: new LibSQLStore({
-    id: "mastra-storage",
-    url: "file:./mastra.db",
+  storage: new MySQLStore({
+    id: "mysql-store",
+    host: process.env.MYSQL_HOST!,
+    port: Number(process.env.MYSQL_PORT ?? 3306),
+    user: process.env.MYSQL_USER!,
+    password: process.env.MYSQL_PASSWORD,
+    database: process.env.MYSQL_DATABASE!,
+    ssl: {
+      rejectUnauthorized: process.env.MYSQL_SSL_REJECT_UNAUTHORIZED === "true",
+    },
   }),
 });
