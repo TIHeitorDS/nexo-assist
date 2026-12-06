@@ -1,6 +1,6 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
-import { getHelpCenterArticles } from "../../../lib/help-center-service";
+import { getHelpCenterArticles } from "../../lib/help-center-service";
 
 const HELP_CENTER_CATEGORIES = [
   "Acesso",

@@ -1,7 +1,7 @@
-import { requireCurrentEmployee } from "@/lib/auth";
-import EmployeeTopBar from "@/ui/employee-top-bar";
-import ProfileAccountCard from "@/ui/profile-account-card";
-import ProfilePasswordCard from "@/ui/profile-password-card";
+import { requireCurrentEmployee } from "@/src/lib/auth";
+import EmployeeTopBar from "@/src/ui/employee-top-bar";
+import ProfileAccountCard from "@/src/ui/profile-account-card";
+import ProfilePasswordCard from "@/src/ui/profile-password-card";
 import { Suspense } from "react";
 
 function ProfileCardsFallback() {

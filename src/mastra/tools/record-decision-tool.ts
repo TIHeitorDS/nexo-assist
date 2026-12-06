@@ -1,7 +1,7 @@
 import {
   AGENT_DECISION_INTENTS,
   normalizeDecisionRecord,
-} from "@/lib/agent-decisions";
+} from "@/src/lib/agent-decisions";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 

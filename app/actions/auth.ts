@@ -1,9 +1,12 @@
 "use server";
 
-import { findAccountByEmail } from "@/data/employees-data";
-import { clearSession, createSession } from "@/lib/auth";
-import { getAccountIdForSession, getHomePathForSession } from "@/lib/session";
-import type { SignInState } from "@/types/definitions";
+import { findAccountByEmail } from "@/src/data/employees-data";
+import { clearSession, createSession } from "@/src/lib/auth";
+import {
+  getAccountIdForSession,
+  getHomePathForSession,
+} from "@/src/lib/session";
+import type { SignInState } from "@/src/types/definitions";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 

@@ -2,7 +2,7 @@ import {
   SESSION_COOKIE_NAME,
   getHomePathForSession,
   getSessionFromCookieValue,
-} from "@/lib/session";
+} from "@/src/lib/session";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 

@@ -1,4 +1,4 @@
-import EmployeeSidebar from "@/ui/employee-sidebar";
+import EmployeeSidebar from "@/src/ui/employee-sidebar";
 
 export default function EmployeeLayout({ children }: LayoutProps<"/">) {
   return (

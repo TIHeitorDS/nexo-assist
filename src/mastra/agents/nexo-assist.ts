@@ -1,7 +1,7 @@
 import { Agent } from "@mastra/core/agent";
 import { askUserTool } from "@mastra/core/tools";
 import { Memory } from "@mastra/memory";
-import { EMPLOYEES_BY_ID } from "../../../data/employees-data";
+import { EMPLOYEES_BY_ID } from "../../data/employees-data";
 import type { NexoAssistRequestContext } from "../request-context";
 import { createTicketTool } from "../tools/create-ticket-tool";
 import { getEmployeeTicketsTool } from "../tools/get-employee-tickets-tool";

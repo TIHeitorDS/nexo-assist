@@ -1,11 +1,11 @@
 import {
   executeWithLegacyResilience,
   isLegacyTicketServiceUnavailableError,
-} from "@/lib/legacy-ticket-gateway";
+} from "@/src/lib/legacy-ticket-gateway";
 import {
   prepareTicketUpdateDraft,
   updateEmployeeTicket,
-} from "@/lib/tickets-service";
+} from "@/src/lib/tickets-service";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { authenticatedEmployeeContextSchema } from "../request-context";
@@ -62,9 +62,7 @@ export const updateTicketTool = createTool({
       .min(5, "Explique brevemente o motivo da mudança de prioridade.")
       .max(300)
       .optional()
-      .describe(
-        "Justificativa curta caso a prioridade esteja sendo alterada.",
-      ),
+      .describe("Justificativa curta caso a prioridade esteja sendo alterada."),
     affected: ticketCreationAffectedScopeSchema
       .optional()
       .describe(

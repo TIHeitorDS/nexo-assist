@@ -1,4 +1,4 @@
-import { getCurrentEmployee } from "@/lib/auth";
+import { getCurrentEmployee } from "@/src/lib/auth";
 import {
   MAX_SESSION_MESSAGES,
   appendEmployeeMessageWhilePaused,
@@ -8,7 +8,7 @@ import {
   getEmployeeThreadScope,
   isAgentPaused,
   resumeConversationForAgent,
-} from "@/lib/conversations-service";
+} from "@/src/lib/conversations-service";
 import { mastra } from "@/src/mastra";
 import type { NexoAssistRequestContext } from "@/src/mastra/request-context";
 import { handleChatStream } from "@mastra/ai-sdk";
@@ -36,7 +36,9 @@ function extractLatestUserText(messages: unknown): string {
           (part as Record<string, unknown>).type === "text" &&
           typeof (part as Record<string, unknown>).text === "string"
         ) {
-          const trimmed = ((part as Record<string, unknown>).text as string).trim();
+          const trimmed = (
+            (part as Record<string, unknown>).text as string
+          ).trim();
           if (trimmed) texts.push(trimmed);
         }
       }

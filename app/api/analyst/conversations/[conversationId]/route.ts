@@ -1,12 +1,12 @@
-import { getCurrentAnalyst } from "@/lib/auth";
+import { getCurrentAnalyst } from "@/src/lib/auth";
 import {
   assumeConversation,
   finishConversation,
   resolveEmployeeIdFromConversationId,
   returnConversationToAgent,
   sendAnalystMessage,
-} from "@/lib/conversations-service";
-import { listAllTickets } from "@/lib/tickets-service";
+} from "@/src/lib/conversations-service";
+import { listAllTickets } from "@/src/lib/tickets-service";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 

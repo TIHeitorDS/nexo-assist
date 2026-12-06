@@ -1,11 +1,11 @@
 import {
   executeWithLegacyResilience,
   isLegacyTicketServiceUnavailableError,
-} from "@/lib/legacy-ticket-gateway";
+} from "@/src/lib/legacy-ticket-gateway";
 import {
   buildTicketDraft,
   createEmployeeTicket,
-} from "@/lib/tickets-service";
+} from "@/src/lib/tickets-service";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { authenticatedEmployeeContextSchema } from "../request-context";

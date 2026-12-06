@@ -1,5 +1,5 @@
-import type { BubbleRole, StatItem, StatusTone } from "@/types/definitions";
-import SignInForm from "@/ui/signin-form";
+import type { BubbleRole, StatItem, StatusTone } from "@/src/types/definitions";
+import SignInForm from "@/src/ui/signin-form";
 import type { ReactNode } from "react";
 
 const STATS: StatItem[] = [

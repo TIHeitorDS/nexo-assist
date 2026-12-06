@@ -1,21 +1,21 @@
 import {
   findAnalystById,
   getAvailableAnalyst,
-} from "@/data/employees-data";
+} from "@/src/data/employees-data";
 import {
   getConversationState,
   isAgentPaused,
   markConversationWaitingAnalyst,
-} from "@/lib/conversations-service";
+} from "@/src/lib/conversations-service";
 import {
   executeWithLegacyResilience,
   isLegacyTicketServiceUnavailableError,
-} from "@/lib/legacy-ticket-gateway";
+} from "@/src/lib/legacy-ticket-gateway";
 import {
   HANDOFF_REASON_LABELS,
   transferEmployeeTicket,
-} from "@/lib/tickets-service";
-import type { TransferHandoffData } from "@/types/definitions";
+} from "@/src/lib/tickets-service";
+import type { TransferHandoffData } from "@/src/types/definitions";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { authenticatedEmployeeContextSchema } from "../request-context";
@@ -245,8 +245,9 @@ export const transferToAnalystTool = createTool({
         agentConfidence:
           typeof input.agentConfidence === "number" &&
           Number.isFinite(input.agentConfidence)
-            ? Math.round(Math.min(1, Math.max(0, input.agentConfidence)) * 100) /
-              100
+            ? Math.round(
+                Math.min(1, Math.max(0, input.agentConfidence)) * 100,
+              ) / 100
             : null,
         ticketCode: null,
         analyst: {

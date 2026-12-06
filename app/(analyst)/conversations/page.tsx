@@ -1,8 +1,8 @@
-import { EMPLOYEES } from "@/data/employees-data";
-import { requireCurrentAnalyst } from "@/lib/auth";
-import { listAnalystConversations } from "@/lib/conversations-service";
-import { listAllTickets } from "@/lib/tickets-service";
-import AnalystConversationsWorkspace from "@/ui/analyst-conversations-workspace";
+import { EMPLOYEES } from "@/src/data/employees-data";
+import { requireCurrentAnalyst } from "@/src/lib/auth";
+import { listAnalystConversations } from "@/src/lib/conversations-service";
+import { listAllTickets } from "@/src/lib/tickets-service";
+import AnalystConversationsWorkspace from "@/src/ui/analyst-conversations-workspace";
 import { Suspense } from "react";
 
 function AnalystConversationsFallback() {

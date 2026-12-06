@@ -1,6 +1,6 @@
-import { requireCurrentEmployee } from "@/lib/auth";
-import EmployeeChatWorkspace from "@/ui/employee-chat-workspace";
-import EmployeeTopBar from "@/ui/employee-top-bar";
+import { requireCurrentEmployee } from "@/src/lib/auth";
+import EmployeeChatWorkspace from "@/src/ui/employee-chat-workspace";
+import EmployeeTopBar from "@/src/ui/employee-top-bar";
 import { Suspense } from "react";
 
 function EmployeeChatFallback() {

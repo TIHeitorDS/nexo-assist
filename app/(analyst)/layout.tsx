@@ -1,4 +1,4 @@
-import AnalystRail from "@/ui/analyst-rail";
+import AnalystRail from "@/src/ui/analyst-rail";
 
 export default function AnalystLayout({ children }: LayoutProps<"/">) {
   return (

@@ -1,4 +1,4 @@
-import { getPgPool } from "@/lib/db";
+import { getPgPool } from "@/src/lib/db";
 import { Mastra } from "@mastra/core/mastra";
 import { askUserTool } from "@mastra/core/tools";
 import { PostgresStore } from "@mastra/pg";

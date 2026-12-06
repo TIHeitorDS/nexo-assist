@@ -1,9 +1,9 @@
-import { REOPEN_WINDOW_DAYS } from "@/data/service-desk-rules";
+import { REOPEN_WINDOW_DAYS } from "@/src/data/service-desk-rules";
 import {
   executeWithLegacyResilience,
   isLegacyTicketServiceUnavailableError,
-} from "@/lib/legacy-ticket-gateway";
-import { getEmployeeTickets } from "@/lib/tickets-service";
+} from "@/src/lib/legacy-ticket-gateway";
+import { getEmployeeTickets } from "@/src/lib/tickets-service";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { authenticatedEmployeeContextSchema } from "../request-context";
