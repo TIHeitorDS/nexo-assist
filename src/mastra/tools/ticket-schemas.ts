@@ -37,6 +37,13 @@ export const TICKET_TONES = ["warning", "primary", "success", "neutral"] as cons
 
 export const TICKET_STATUS_SCOPES = ["open", "resolved", "all"] as const;
 
+export const HANDOFF_REASONS = [
+  "employee_requested",
+  "critical_incident",
+  "overdue_ticket",
+  "low_confidence",
+] as const;
+
 export const ticketTypeSchema = z.enum(TICKET_TYPES);
 export const ticketCategorySchema = z.enum(TICKET_CATEGORIES);
 export const ticketPrioritySchema = z.enum(TICKET_PRIORITIES);
@@ -47,6 +54,7 @@ export const ticketCreationAffectedScopeSchema = z.enum(
 export const ticketStatusSchema = z.enum(TICKET_STATUSES);
 export const ticketToneSchema = z.enum(TICKET_TONES);
 export const ticketStatusScopeSchema = z.enum(TICKET_STATUS_SCOPES);
+export const handoffReasonSchema = z.enum(HANDOFF_REASONS);
 
 export const ticketUpdateSchema = z.object({
   id: z.string(),
@@ -84,7 +92,31 @@ export const employeeTicketSchema = z.object({
   daysSinceResolved: z.number().int().nonnegative().nullable(),
   lastEvent: z.string(),
   lastEventTime: z.string(),
+  assignedAnalystId: z.string().nullable(),
+  assignedAnalystName: z.string().nullable(),
+  assignedTeam: z.string().nullable(),
   updates: z.array(ticketUpdateSchema),
+});
+
+export const assignedAnalystSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  initials: z.string(),
+  team: z.string(),
+});
+
+export const handoffRecordSchema = z.object({
+  reason: handoffReasonSchema,
+  reasonLabel: z.string(),
+  summary: z.string(),
+  agentConfidence: z.number().min(0).max(1).nullable(),
+  ticketCode: z.string().nullable(),
+  analyst: assignedAnalystSchema,
+  expectedResponseLabel: z.string(),
+  slaDeadlineLabel: z.string(),
+  transferredAt: z.string(),
+  transferredAtLabel: z.string(),
 });
 
 export const ticketDraftSchema = z.object({

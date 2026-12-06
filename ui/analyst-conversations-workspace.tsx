@@ -10,7 +10,8 @@ import type {
 import AnalystChatList from "@/ui/analyst-chat-list";
 import AnalystConversationPane from "@/ui/analyst-conversation-pane";
 import AnalystTicketHistoryDrawer from "@/ui/analyst-ticket-history-drawer";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface AnalystConversationsWorkspaceProps {
   analyst: AnalystProfile;
@@ -19,22 +20,27 @@ interface AnalystConversationsWorkspaceProps {
   initialConversations: readonly AnalystConversation[];
 }
 
-function getCurrentTimeLabel() {
-  const now = new Date();
-  return now.toLocaleTimeString("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+interface AnalystConversationsApiResponse {
+  conversations: AnalystConversation[];
+  tickets: ServiceTicket[];
+}
+
+interface AnalystActionApiResponse {
+  conversation: AnalystConversation;
+  tickets: ServiceTicket[];
 }
 
 export default function AnalystConversationsWorkspace({
   analyst,
   employees,
-  tickets,
+  tickets: initialTickets,
   initialConversations,
 }: AnalystConversationsWorkspaceProps) {
+  const router = useRouter();
   const [conversations, setConversations] =
     useState<readonly AnalystConversation[]>(initialConversations);
+  const [tickets, setTickets] =
+    useState<readonly ServiceTicket[]>(initialTickets);
   const [selectedConversationId, setSelectedConversationId] = useState(
     initialConversations[0]?.id ?? "",
   );
@@ -42,6 +48,7 @@ export default function AnalystConversationsWorkspace({
   const [searchQuery, setSearchQuery] = useState("");
   const [isAvailable, setIsAvailable] = useState(analyst.available);
   const [isTicketDrawerOpen, setIsTicketDrawerOpen] = useState(true);
+  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
   const [focusedTicketByConversation, setFocusedTicketByConversation] =
     useState<Record<string, string>>({});
 
@@ -50,6 +57,38 @@ export default function AnalystConversationsWorkspace({
       Object.fromEntries(employees.map((employee) => [employee.id, employee])),
     [employees],
   );
+
+  const refreshFromServer = useCallback(async () => {
+    const res = await fetch("/api/analyst/conversations", {
+      cache: "no-store",
+    });
+
+    if (res.status === 401) {
+      router.replace("/");
+      return;
+    }
+
+    if (!res.ok) return;
+
+    const payload = (await res.json()) as AnalystConversationsApiResponse;
+    if (Array.isArray(payload.conversations)) {
+      setConversations(payload.conversations);
+    }
+    if (Array.isArray(payload.tickets)) {
+      setTickets(payload.tickets);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || isSubmittingAction) return;
+      void refreshFromServer();
+    }, 4000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [isSubmittingAction, refreshFromServer]);
 
   const filterCounts = useMemo(
     () => ({
@@ -99,6 +138,7 @@ export default function AnalystConversationsWorkspace({
         conversation.ticketCode,
         conversation.lastMessagePreview,
         conversation.tagLabel,
+        conversation.handoffSummary,
         ...employeeTickets.map((ticket) => `${ticket.code} ${ticket.title}`),
       ]
         .filter(Boolean)
@@ -137,113 +177,67 @@ export default function AnalystConversationsWorkspace({
     );
   }
 
+  async function runConversationAction(
+    conversationId: string,
+    payload:
+      | { action: "assume" }
+      | { action: "return_to_agent" }
+      | { action: "finish" }
+      | { action: "send_message"; text: string },
+  ) {
+    if (isSubmittingAction) return;
+    setIsSubmittingAction(true);
+
+    try {
+      const res = await fetch(
+        `/api/analyst/conversations/${encodeURIComponent(conversationId)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+
+      if (res.status === 401) {
+        router.replace("/");
+        return;
+      }
+
+      if (!res.ok) return;
+
+      const data = (await res.json()) as AnalystActionApiResponse;
+      if (data.conversation) {
+        setConversations((current) =>
+          current.map((item) =>
+            item.id === data.conversation.id ? data.conversation : item,
+          ),
+        );
+      }
+      if (Array.isArray(data.tickets)) {
+        setTickets(data.tickets);
+      }
+    } finally {
+      setIsSubmittingAction(false);
+    }
+  }
+
   function handleAssumeConversation(conversationId: string) {
-    const time = getCurrentTimeLabel();
-
-    setConversations((current) =>
-      current.map((conversation) => {
-        if (conversation.id !== conversationId) return conversation;
-
-        return {
-          ...conversation,
-          mode: "assumed_by_analyst",
-          unreadCount: 0,
-          tagDotTone: "success",
-          tagLabel: `Em atendimento · ${analyst.name}`,
-          messages: [
-            ...conversation.messages,
-            {
-              id: `${conversation.id}-assumed-${Date.now()}`,
-              role: "system",
-              text: `${analyst.name} assumiu o atendimento · ${time}`,
-            },
-          ],
-        };
-      }),
-    );
+    void runConversationAction(conversationId, { action: "assume" });
   }
 
   function handleReturnToAgent(conversationId: string) {
-    const time = getCurrentTimeLabel();
-
-    setConversations((current) =>
-      current.map((conversation) => {
-        if (conversation.id !== conversationId) return conversation;
-
-        return {
-          ...conversation,
-          mode: "with_agent",
-          unreadCount: 0,
-          tagDotTone: "success",
-          tagLabel: "Agent atendendo",
-          messages: [
-            ...conversation.messages,
-            {
-              id: `${conversation.id}-returned-${Date.now()}`,
-              role: "system",
-              text: `Conversa devolvida ao Nexo Assist · ${time}`,
-            },
-          ],
-        };
-      }),
-    );
+    void runConversationAction(conversationId, { action: "return_to_agent" });
   }
 
   function handleFinishConversation(conversationId: string) {
-    const time = getCurrentTimeLabel();
-
-    setConversations((current) =>
-      current.map((conversation) => {
-        if (conversation.id !== conversationId) return conversation;
-
-        return {
-          ...conversation,
-          mode: "resolved_by_agent",
-          unreadCount: 0,
-          tagDotTone: "neutral",
-          tagLabel: "Atendimento encerrado",
-          messages: [
-            ...conversation.messages,
-            {
-              id: `${conversation.id}-finished-${Date.now()}`,
-              role: "system",
-              text: `Atendimento encerrado por ${analyst.name} · ${time}`,
-            },
-          ],
-        };
-      }),
-    );
+    void runConversationAction(conversationId, { action: "finish" });
   }
 
   function handleSendMessage(conversationId: string, text: string) {
-    const time = getCurrentTimeLabel();
-
-    setConversations((current) =>
-      current.map((conversation) => {
-        if (conversation.id !== conversationId) return conversation;
-
-        return {
-          ...conversation,
-          lastMessagePreview: `Você: ${text}`,
-          lastMessageTime: time,
-          showDoubleCheck: true,
-          doubleCheckTone: "primary",
-          isTyping: false,
-          messages: [
-            ...conversation.messages,
-            {
-              id: `${conversation.id}-msg-${Date.now()}`,
-              role: "analyst",
-              senderName: analyst.name,
-              badgeLabel: "Analista",
-              text,
-              time,
-              read: true,
-            },
-          ],
-        };
-      }),
-    );
+    void runConversationAction(conversationId, {
+      action: "send_message",
+      text,
+    });
   }
 
   function handleSelectTicket(ticketCode: string) {
@@ -284,6 +278,7 @@ export default function AnalystConversationsWorkspace({
         conversation={activeConversation}
         employee={activeEmployee}
         isTicketDrawerOpen={isTicketDrawerOpen}
+        isSubmittingAction={isSubmittingAction}
         onOpenTicketDrawer={() => setIsTicketDrawerOpen(true)}
         onAssumeConversation={handleAssumeConversation}
         onReturnToAgent={handleReturnToAgent}

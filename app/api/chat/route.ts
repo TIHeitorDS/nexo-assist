@@ -1,17 +1,52 @@
 import { getCurrentEmployee } from "@/lib/auth";
+import {
+  appendEmployeeMessageWhilePaused,
+  getConversationState,
+  getEmployeeChatHistory,
+  getEmployeeThreadScope,
+  isAgentPaused,
+  resumeConversationForAgent,
+} from "@/lib/conversations-service";
 import { mastra } from "@/src/mastra";
 import type { NexoAssistRequestContext } from "@/src/mastra/request-context";
 import { handleChatStream } from "@mastra/ai-sdk";
-import { toAISdkMessages } from "@mastra/ai-sdk/ui";
 import { RequestContext } from "@mastra/core/request-context";
-import { createUIMessageStreamResponse } from "ai";
+import { createUIMessageStream, createUIMessageStreamResponse } from "ai";
 import { NextResponse } from "next/server";
 
-function getEmployeeMemoryScope(employeeId: string) {
-  return {
-    threadId: `nexo-assist-chat-${employeeId}`,
-    resourceId: employeeId,
-  };
+function extractLatestUserText(messages: unknown): string {
+  if (!Array.isArray(messages)) return "";
+
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const candidate = messages[i];
+    if (!candidate || typeof candidate !== "object") continue;
+
+    const record = candidate as Record<string, unknown>;
+    if (record.role !== "user") continue;
+
+    if (Array.isArray(record.parts)) {
+      const texts: string[] = [];
+      for (const part of record.parts) {
+        if (
+          part &&
+          typeof part === "object" &&
+          "type" in part &&
+          (part as Record<string, unknown>).type === "text" &&
+          typeof (part as Record<string, unknown>).text === "string"
+        ) {
+          const trimmed = ((part as Record<string, unknown>).text as string).trim();
+          if (trimmed) texts.push(trimmed);
+        }
+      }
+      if (texts.length > 0) return texts.join("\n");
+    }
+
+    if (typeof record.content === "string" && record.content.trim()) {
+      return record.content.trim();
+    }
+  }
+
+  return "";
 }
 
 export async function POST(req: Request) {
@@ -25,7 +60,33 @@ export async function POST(req: Request) {
   const { requestContext: _clientRequestContext, ...params } = body ?? {};
   void _clientRequestContext;
 
-  const { threadId, resourceId } = getEmployeeMemoryScope(employee.id);
+  const conversationState = await getConversationState(employee.id);
+  if (isAgentPaused(conversationState.mode)) {
+    const latestUserText = extractLatestUserText(params.messages);
+    if (latestUserText) {
+      await appendEmployeeMessageWhilePaused({
+        employeeId: employee.id,
+        text: latestUserText,
+      });
+    }
+
+    const emptyStream = createUIMessageStream({
+      execute: () => {},
+    });
+
+    return createUIMessageStreamResponse({
+      stream: emptyStream,
+      headers: {
+        "X-Conversation-Mode": conversationState.mode,
+      },
+    });
+  }
+
+  if (conversationState.mode === "resolved_by_agent") {
+    await resumeConversationForAgent(employee.id);
+  }
+
+  const { threadId, resourceId } = getEmployeeThreadScope(employee.id);
   const requestContext = new RequestContext<NexoAssistRequestContext>();
   requestContext.set("employeeId", employee.id);
   requestContext.set("employeeName", employee.name);
@@ -58,22 +119,6 @@ export async function GET() {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  const { threadId, resourceId } = getEmployeeMemoryScope(employee.id);
-  const memory = await mastra.getAgentById("nexo-assist").getMemory();
-  let response = null;
-
-  try {
-    response = await memory?.recall({
-      threadId,
-      resourceId,
-    });
-  } catch {
-    console.log("No previous messages found.");
-  }
-
-  const uiMessages = toAISdkMessages(response?.messages || [], {
-    version: "v7",
-  });
-
-  return NextResponse.json(uiMessages);
+  const history = await getEmployeeChatHistory(employee.id);
+  return NextResponse.json(history);
 }

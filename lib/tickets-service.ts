@@ -1,3 +1,4 @@
+import { getAvailableAnalyst } from "../data/employees-data";
 import {
   REOPEN_WINDOW_DAYS,
   SERVICE_DESK_SLA_RULES,
@@ -5,16 +6,19 @@ import {
 } from "../data/service-desk-rules";
 import { SERVICE_TICKETS } from "../data/tickets-data";
 import type {
+  AssignedAnalystSummary,
   EnrichedEmployeeTicket,
+  HandoffReason,
   ServiceTicket,
   ServiceTicketCategory,
   ServiceTicketPriority,
   ServiceTicketType,
   TicketDraftData,
   TicketUpdateDraftData,
+  TransferHandoffData,
 } from "../types/definitions";
 
-export type { EnrichedEmployeeTicket, TicketUpdateDraftData };
+export type { EnrichedEmployeeTicket, TicketUpdateDraftData, TransferHandoffData };
 
 export type EmployeeTicketStatusScope = "open" | "resolved" | "all";
 export type CreateEmployeeTicketAffectedScope = "self" | "team" | "company";
@@ -118,6 +122,38 @@ export interface GetEmployeeTicketsResult {
   returnedCount: number;
   tickets: EnrichedEmployeeTicket[];
 }
+
+export interface TransferTicketInput {
+  reason: HandoffReason;
+  summary: string;
+  ticketCode?: string;
+  agentConfidence?: number;
+  preferredAnalystId?: string;
+}
+
+export interface TransferEmployeeTicketParams extends TransferTicketInput {
+  employeeId: string;
+  referenceDate?: Date;
+}
+
+export type TransferEmployeeTicketResult =
+  | {
+      ok: true;
+      handoff: TransferHandoffData;
+      ticket: EnrichedEmployeeTicket | null;
+    }
+  | {
+      ok: false;
+      errorCode: "not_found";
+      message: string;
+    };
+
+export const HANDOFF_REASON_LABELS: Record<HandoffReason, string> = {
+  employee_requested: "Solicitação do funcionário",
+  critical_incident: "Incidente crítico (SLA 1h)",
+  overdue_ticket: "Chamado com prazo vencido",
+  low_confidence: "Baixa confiança do agente",
+};
 
 const DATASET_REFERENCE_DATE = new Date("2026-10-21T10:15:00-03:00");
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
@@ -282,6 +318,9 @@ function enrichTicket(
     slaBusinessHoursOnly: slaRule.businessHoursOnly,
     canReopen,
     daysSinceResolved,
+    assignedAnalystId: ticket.assignedAnalystId ?? null,
+    assignedAnalystName: ticket.assignedAnalystName ?? null,
+    assignedTeam: ticket.assignedTeam ?? null,
     updates: ticket.updates.map((update) => ({ ...update })),
   };
 }
@@ -606,5 +645,128 @@ export async function updateEmployeeTicket(
     isReopen: prepared.draft.isReopen,
     draft: prepared.draft,
     ticket: enrichTicket(ticket, now),
+  };
+}
+
+/**
+ * Retorna todos os chamados da store viva para exibição no console do analista.
+ */
+export async function listAllTickets(
+  source: readonly ServiceTicket[] = getTicketStore(),
+): Promise<ServiceTicket[]> {
+  return source.map(cloneTicket);
+}
+
+/**
+ * Transfere um atendimento (com ou sem chamado vinculado) para um analista
+ * existente em data/employees-data.ts, atualizando o chamado na store quando
+ * um ticketCode pertencente ao funcionário autenticado for informado.
+ */
+export async function transferEmployeeTicket(
+  params: TransferEmployeeTicketParams,
+  targetStore: ServiceTicket[] = getTicketStore(),
+): Promise<TransferEmployeeTicketResult> {
+  const { employeeId, reason, referenceDate } = params;
+  const trimmedSummary = params.summary.trim();
+  const normalizedCode = normalizeTicketCode(params.ticketCode);
+
+  let ticket: ServiceTicket | undefined;
+  if (normalizedCode) {
+    ticket = targetStore.find(
+      (item) =>
+        item.employeeId === employeeId &&
+        item.code.toUpperCase() === normalizedCode,
+    );
+
+    if (!ticket) {
+      return {
+        ok: false,
+        errorCode: "not_found",
+        message:
+          "Não encontrei esse chamado na conta do funcionário autenticado.",
+      };
+    }
+  }
+
+  const analystProfile = getAvailableAnalyst(params.preferredAnalystId);
+  const analyst: AssignedAnalystSummary = {
+    id: analystProfile.id,
+    name: analystProfile.name,
+    email: analystProfile.email,
+    initials: analystProfile.initials,
+    team: analystProfile.team,
+  };
+
+  const now = referenceDate ?? new Date();
+  const isoNow = now.toISOString();
+  const timeLabel = formatTimeLabel(now);
+  const isCritical =
+    reason === "critical_incident" || ticket?.priority === "critical";
+  const slaHours = isCritical ? 1 : 2;
+  const expectedResponseLabel = isCritical
+    ? "em até 1 hora (plantão 24h)"
+    : "em até 2 horas úteis";
+  const deadlineDate = new Date(now.getTime() + slaHours * 60 * 60 * 1000);
+  const slaDeadlineLabel = `até ${formatTimeLabel(deadlineDate)}`;
+
+  const normalizedConfidence =
+    typeof params.agentConfidence === "number" &&
+    Number.isFinite(params.agentConfidence)
+      ? Math.round(Math.min(1, Math.max(0, params.agentConfidence)) * 100) / 100
+      : null;
+
+  const reasonLabel = HANDOFF_REASON_LABELS[reason];
+
+  if (ticket) {
+    const numericSuffix = ticket.code.split("-")[1] ?? String(Date.now());
+    const confidenceNote =
+      normalizedConfidence !== null
+        ? ` (confiança ${Math.round(normalizedConfidence * 100)}%)`
+        : "";
+
+    if (ticket.status !== "resolved") {
+      ticket.status = "waiting_analyst";
+      ticket.statusLabel = "Aguardando analista";
+      ticket.statusTone = "warning";
+    }
+
+    ticket.assignedAnalystId = analyst.id;
+    ticket.assignedAnalystName = analyst.name;
+    ticket.assignedTeam = analyst.team;
+    ticket.updatedAt = isoNow;
+    ticket.updatedAtLabel = "agora";
+    ticket.lastEventTime = timeLabel;
+    ticket.lastEvent =
+      reason === "low_confidence" && normalizedConfidence !== null
+        ? `Agent solicitou apoio de ${analyst.name}${confidenceNote}`
+        : `Transferido para ${analyst.name} (${analyst.team})`;
+    ticket.updates = [
+      ...ticket.updates,
+      {
+        id: `upd-${numericSuffix}-${ticket.updates.length + 1}`,
+        author: "agent",
+        message: `Transferido para ${analyst.name} (${analyst.team}) — ${reasonLabel}${confidenceNote}. Resumo: ${trimmedSummary}`,
+        createdAt: isoNow,
+      },
+    ];
+  }
+
+  const handoff: TransferHandoffData = {
+    reason,
+    reasonLabel,
+    summary: trimmedSummary,
+    agentConfidence: normalizedConfidence,
+    ticketCode: ticket ? ticket.code : null,
+    analyst,
+    expectedResponseLabel,
+    slaDeadlineLabel,
+    transferredAt: isoNow,
+    transferredAtLabel: `Hoje, ${timeLabel}`,
+  };
+
+  return {
+    ok: true,
+    handoff,
+    ticket: ticket ? enrichTicket(ticket, now) : null,
   };
 }

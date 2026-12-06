@@ -25,6 +25,11 @@ export async function getCurrentEmployee(): Promise<Employee | null> {
   return session?.role === "employee" ? session.employee : null;
 }
 
+export async function getCurrentAnalyst(): Promise<AnalystProfile | null> {
+  const session = await getCurrentSession();
+  return session?.role === "analyst" ? session.analyst : null;
+}
+
 export async function requireCurrentEmployee(): Promise<Employee> {
   const session = await getCurrentSession();
 

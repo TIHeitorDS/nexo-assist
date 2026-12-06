@@ -1,3 +1,4 @@
+import { CURRENT_ANALYST } from "@/data/employees-data";
 import type { ServiceTicket } from "@/types/definitions";
 
 export const SERVICE_TICKETS: readonly ServiceTicket[] = [
@@ -207,8 +208,11 @@ export const SERVICE_TICKETS: readonly ServiceTicket[] = [
     updatedAtLabel: "há 10 min",
     slaDueLabel: "resposta em até 4 horas úteis",
     isOverdue: false,
-    lastEvent: "Transferido para Suporte N2",
+    lastEvent: `Transferido para ${CURRENT_ANALYST.name} (${CURRENT_ANALYST.team})`,
     lastEventTime: "09:58",
+    assignedAnalystId: CURRENT_ANALYST.id,
+    assignedAnalystName: CURRENT_ANALYST.name,
+    assignedTeam: CURRENT_ANALYST.team,
     updates: [
       {
         id: "upd-10512-1",
@@ -308,8 +312,11 @@ export const SERVICE_TICKETS: readonly ServiceTicket[] = [
     updatedAtLabel: "há 14 min",
     slaDueLabel: "resposta em até 1 hora (plantão 24h)",
     isOverdue: false,
-    lastEvent: "Agent solicitou apoio (confiança 41%)",
+    lastEvent: `Agent solicitou apoio de ${CURRENT_ANALYST.name} (confiança 41%)`,
     lastEventTime: "09:51",
+    assignedAnalystId: CURRENT_ANALYST.id,
+    assignedAnalystName: CURRENT_ANALYST.name,
+    assignedTeam: CURRENT_ANALYST.team,
     updates: [
       {
         id: "upd-20488-1",

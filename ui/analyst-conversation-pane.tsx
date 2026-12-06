@@ -3,6 +3,7 @@
 import type {
   AnalystConversation,
   Employee,
+  HandoffReason,
 } from "@/types/definitions";
 import {
   ArrowRightLeft,
@@ -10,6 +11,7 @@ import {
   CheckCheck,
   CircleCheckBig,
   EllipsisVertical,
+  FileText,
   Hand,
   Headset,
   PanelRightOpen,
@@ -17,11 +19,20 @@ import {
   SendHorizontal,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { Streamdown } from "streamdown";
+
+const HANDOFF_REASON_LABELS: Record<HandoffReason, string> = {
+  employee_requested: "Solicitação do funcionário",
+  critical_incident: "Incidente crítico",
+  overdue_ticket: "Chamado vencido",
+  low_confidence: "Baixa confiança do agent",
+};
 
 interface AnalystConversationPaneProps {
   conversation: AnalystConversation;
   employee: Employee;
   isTicketDrawerOpen: boolean;
+  isSubmittingAction?: boolean;
   onOpenTicketDrawer: () => void;
   onAssumeConversation: (conversationId: string) => void;
   onReturnToAgent: (conversationId: string) => void;
@@ -33,6 +44,7 @@ export default function AnalystConversationPane({
   conversation,
   employee,
   isTicketDrawerOpen,
+  isSubmittingAction = false,
   onOpenTicketDrawer,
   onAssumeConversation,
   onReturnToAgent,
@@ -93,8 +105,9 @@ export default function AnalystConversationPane({
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
+              disabled={isSubmittingAction}
               onClick={() => onReturnToAgent(conversation.id)}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-ink/12 bg-paper pr-3 pl-2.5 text-[13.5px] font-medium text-ink-2 transition-colors hover:bg-desk"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-ink/12 bg-paper pr-3 pl-2.5 text-[13.5px] font-medium text-ink-2 transition-colors hover:bg-desk disabled:cursor-not-allowed disabled:opacity-55"
             >
               <Bot aria-hidden="true" className="size-3.5 shrink-0" />
               <span>Devolver ao agent</span>
@@ -102,8 +115,9 @@ export default function AnalystConversationPane({
 
             <button
               type="button"
+              disabled={isSubmittingAction}
               onClick={() => onFinishConversation(conversation.id)}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-danger-soft pr-3 pl-2.5 text-[13.5px] font-semibold text-danger-text transition-colors hover:bg-danger/14"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-danger-soft pr-3 pl-2.5 text-[13.5px] font-semibold text-danger-text transition-colors hover:bg-danger/14 disabled:cursor-not-allowed disabled:opacity-55"
             >
               <CircleCheckBig aria-hidden="true" className="size-3.5 shrink-0" />
               <span>Encerrar atendimento</span>
@@ -180,6 +194,47 @@ export default function AnalystConversationPane({
             autoFocus
             className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink placeholder:text-ink-3 outline-none"
           />
+        </div>
+      )}
+
+      {conversation.handoffSummary && (
+        <div className="shrink-0 border-b border-rule bg-paper/95 px-5 py-3">
+          <div className="flex flex-col gap-1.5 rounded-xl border border-rule bg-desk/75 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+              <div className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                <FileText aria-hidden="true" className="size-3.5 text-ink-3" />
+                <span>Resumo da transferência</span>
+                {conversation.handoffReason && (
+                  <span className="rounded-md bg-warning-soft px-1.5 py-0.5 text-[11px] font-semibold text-warning-text">
+                    {HANDOFF_REASON_LABELS[conversation.handoffReason]}
+                    {typeof conversation.agentConfidence === "number"
+                      ? ` · ${Math.round(conversation.agentConfidence * 100)}%`
+                      : ""}
+                  </span>
+                )}
+              </div>
+
+              {(conversation.assignedAnalystName ||
+                conversation.slaDeadlineLabel) && (
+                <span className="text-ink-3">
+                  {[
+                    conversation.assignedAnalystName
+                      ? conversation.assignedTeam
+                        ? `${conversation.assignedAnalystName} (${conversation.assignedTeam})`
+                        : conversation.assignedAnalystName
+                      : null,
+                    conversation.slaDeadlineLabel,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
+            </div>
+
+            <p className="text-[13px] leading-[1.45] text-ink-2">
+              {conversation.handoffSummary}
+            </p>
+          </div>
         </div>
       )}
 
@@ -273,9 +328,9 @@ export default function AnalystConversationPane({
                     isHumanAnalyst ? "bg-[#E3F4EA]" : "bg-[#E6EFFA]"
                   }`}
                 >
-                  <p className="text-[14.5px] leading-[1.45] text-ink">
+                  <Streamdown className="text-[14.5px] leading-[1.45] text-ink">
                     {message.text}
-                  </p>
+                  </Streamdown>
                   <span className="ml-auto inline-flex shrink-0 items-center gap-0.75 pb-px text-[11px] text-ink-3">
                     <span>{message.time}</span>
                     {message.read && (
@@ -305,7 +360,7 @@ export default function AnalystConversationPane({
             />
             <button
               type="submit"
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || isSubmittingAction}
               aria-label="Enviar mensagem"
               className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
             >
@@ -353,8 +408,9 @@ export default function AnalystConversationPane({
               {isWaitingAnalyst && (
                 <button
                   type="button"
+                  disabled={isSubmittingAction}
                   onClick={() => onReturnToAgent(conversation.id)}
-                  className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg border border-ink/12 bg-paper pr-3.5 pl-3 text-[13.5px] font-medium text-ink-2 shadow-[0_1px_2px_rgb(27_36_49/0.05)] transition-colors hover:bg-desk"
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg border border-ink/12 bg-paper pr-3.5 pl-3 text-[13.5px] font-medium text-ink-2 shadow-[0_1px_2px_rgb(27_36_49/0.05)] transition-colors hover:bg-desk disabled:cursor-not-allowed disabled:opacity-55"
                 >
                   <Bot aria-hidden="true" className="size-3.75 shrink-0" />
                   <span>Devolver ao agent</span>
@@ -363,8 +419,9 @@ export default function AnalystConversationPane({
 
               <button
                 type="button"
+                disabled={isSubmittingAction}
                 onClick={() => onAssumeConversation(conversation.id)}
-                className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg bg-cta pr-4 pl-3.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-primary-hover"
+                className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg bg-cta pr-4 pl-3.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-55"
               >
                 <Headset aria-hidden="true" className="size-4 shrink-0" />
                 <span>Assumir atendimento</span>

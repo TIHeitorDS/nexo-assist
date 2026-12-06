@@ -2,13 +2,16 @@ import type {
   CreateTicketDraftInput,
   EnrichedEmployeeTicket,
   GetEmployeeTicketsResult,
+  TransferTicketInput,
   UpdateTicketDraftInput,
 } from "@/lib/tickets-service";
 import type {
+  ConversationMode,
   HelpCenterArticle,
   ServiceTicketCategory,
   TicketDraftData,
   TicketUpdateDraftData,
+  TransferHandoffData,
 } from "@/types/definitions";
 import type { AskUserSuspendPayload } from "@mastra/core/tools";
 import type { UIMessage } from "ai";
@@ -50,6 +53,22 @@ export interface UpdateTicketToolOutput {
 export interface UpdateTicketSuspendPayload {
   updateDraft: TicketUpdateDraftData;
   message: string;
+}
+
+export interface TransferToAnalystToolOutput {
+  outcome: "transferred" | "already_waiting_analyst" | "not_found";
+  conversationMode: ConversationMode;
+  message: string;
+  handoff: TransferHandoffData | null;
+  ticket: EnrichedEmployeeTicket | null;
+}
+
+export interface NexoMessageMetadata {
+  senderRole?: "agent" | "analyst" | "system";
+  senderId?: string;
+  senderName?: string;
+  senderTeam?: string;
+  badgeLabel?: string;
 }
 
 export type AskUserToolOutput =
@@ -100,11 +119,19 @@ export type NexoUITools = {
     input: UpdateTicketDraftInput;
     output: UpdateTicketToolOutput;
   };
+  transferToAnalystTool: {
+    input: TransferTicketInput;
+    output: TransferToAnalystToolOutput;
+  };
   askUserTool: {
     input: AskUserSuspendPayload;
     output: AskUserToolOutput;
   };
 };
 
-export type NexoUIMessage = UIMessage<unknown, NexoUIDataParts, NexoUITools>;
+export type NexoUIMessage = UIMessage<
+  NexoMessageMetadata,
+  NexoUIDataParts,
+  NexoUITools
+>;
 export type NexoUIMessagePart = NexoUIMessage["parts"][number];

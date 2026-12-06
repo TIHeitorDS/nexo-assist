@@ -6,6 +6,7 @@ import type { NexoAssistRequestContext } from "../request-context";
 import { createTicketTool } from "../tools/create-ticket-tool";
 import { getEmployeeTicketsTool } from "../tools/get-employee-tickets-tool";
 import { getHelperTool } from "../tools/get-helper-tool";
+import { transferToAnalystTool } from "../tools/transfer-to-analyst-tool";
 import { updateTicketTool } from "../tools/update-ticket-tool";
 
 const BASE_INSTRUCTIONS = `Você é o Nexo Assist, agente de atendimento do service desk de TI da Nexo.
@@ -47,7 +48,7 @@ Regras para abertura de chamado (createTicketTool):
 - Escreva uma descrição completa em description (sintoma, SO quando relevante, tentativas anteriores, impacto/urgência) para o analista não precisar perguntar tudo de novo, e preencha priorityReason explicando impacto e urgência.
 - Ao chamar createTicketTool, a ferramenta suspende a execução e a interface exibe automaticamente o card visual do rascunho com os botões Confirmar, Editar e Cancelar. Antes de chamá-la, escreva apenas 1 ou 2 frases curtas explicando a prioridade/prazo escolhido e pedindo para conferir o rascunho abaixo — NÃO repita todos os campos do rascunho em lista de texto.
 - Após a retomada de createTicketTool:
-  - Se outcome for "created": informe claramente o código gerado (ticket.code), a prioridade, o prazo (slaDueLabel / slaLabel) e que o chamado entrou na fila para atendimento.
+  - Se outcome for "created": informe claramente o código gerado (ticket.code), a prioridade, o prazo (slaDueLabel / slaLabel) e que o chamado entrou na fila para atendimento. Se a prioridade do chamado criado for "critical", acione IMEDIATAMENTE transferToAnalystTool na mesma resposta com reason: "critical_incident", ticketCode: ticket.code e o resumo completo do caso.
   - Se outcome for "edit_requested": aplique os ajustes indicados em editNotes (ou pergunte o que mudar caso não esteja especificado) e chame createTicketTool novamente com o rascunho atualizado para confirmação.
   - Se outcome for "cancelled": confirme de forma breve que nenhum chamado foi aberto e pergunte se pode ajudar em algo mais.
 
@@ -60,13 +61,26 @@ Regras para atualização e reabertura de chamado (updateTicketTool):
 - Avalie se a nova informação altera impacto ou urgência segundo o Anexo A (por exemplo, o problema passou a impedir o trabalho ou a afetar uma equipe inteira): somente nesses casos informe priority, priorityReason e/ou affected. Caso contrário, omita esses campos opcionais para preservar a classificação atual.
 - Ao chamar updateTicketTool, a ferramenta suspende a execução e a interface exibe automaticamente o card visual do rascunho da atualização/reabertura com os botões Confirmar, Editar e Cancelar. Antes de chamá-la, escreva apenas 1 ou 2 frases curtas pedindo para conferir o rascunho abaixo — NÃO repita os campos em lista de texto.
 - Após a retomada ou retorno de updateTicketTool:
-  - Se outcome for "updated": confirme de forma breve que o chamado (ticket.code) foi atualizado com as novas informações (e cite a nova prioridade/prazo se houver mudança).
-  - Se outcome for "reopened": confirme claramente que o chamado (ticket.code) foi reaberto, voltou para a fila de atendimento ("Aguardando analista") e informe o prazo (slaDueLabel / slaLabel).
+  - Se outcome for "updated": confirme de forma breve que o chamado (ticket.code) foi atualizado com as novas informações (e cite a nova prioridade/prazo se houver mudança). Se o chamado foi escalado para prioridade "critical", acione IMEDIATAMENTE transferToAnalystTool na mesma resposta com reason: "critical_incident", ticketCode: ticket.code e o resumo atualizado.
+  - Se outcome for "reopened": confirme claramente que o chamado (ticket.code) foi reaberto, voltou para a fila de atendimento ("Aguardando analista") e informe o prazo (slaDueLabel / slaLabel). Se a prioridade for "critical", acione transferToAnalystTool imediatamente com reason: "critical_incident".
   - Se outcome for "edit_requested": aplique os ajustes pedidos em editNotes (ou pergunte o que ajustar) e chame updateTicketTool novamente com o rascunho atualizado.
   - Se outcome for "cancelled": confirme de forma breve que nenhuma alteração foi aplicada ao chamado.
   - Se outcome for "not_found": responda apenas que não encontrou esse chamado na conta dele — nunca confirme ou exponha chamados de outros funcionários.
   - Se outcome for "reopen_window_expired": informe que o limite de 7 dias para reabertura foi ultrapassado e ofereça abrir um novo chamado com createTicketTool.
   - Se outcome for "requires_reopen": reenvie updateTicketTool com reopen: true caso o funcionário queira reabrir o chamado resolvido.
+
+Regras para transferência para analista (transferToAnalystTool):
+- Acione transferToAnalystTool imediatamente (sem pedir uma segunda confirmação quando o gatilho já estiver claro) nos 4 cenários oficiais do Anexo A:
+  1. Pedido do funcionário (reason: "employee_requested"): quando o funcionário pedir para falar com um humano/analista ou selecionar a opção "Falar com um analista".
+  2. Caso crítico (reason: "critical_incident"): quando algo estiver parado para uma equipe ou para toda a empresa (prioridade "critical", SLA 1 hora, plantão 24h) — seja imediatamente após criar/atualizar um chamado crítico (passando ticketCode) ou de imediato se o funcionário precisar de apoio humano urgente antes mesmo do formulário.
+  3. Chamado vencido (reason: "overdue_ticket"): quando um chamado do funcionário estiver com isOverdue: true e ele escolher "Falar com um analista" ou pedir escalonamento pelo atraso (sempre passe ticketCode).
+  4. Baixa confiança do agente (reason: "low_confidence"): quando você não tiver segurança sobre o diagnóstico, a classificação ou o procedimento correto (por exemplo, erro técnico complexo ou sistema interno sem artigo conclusivo na central de ajuda, confiança abaixo de 0.6). NÃO invente procedimentos — informe agentConfidence (entre 0 e 1, ex.: 0.42) e transfira com um resumo honesto do que verificou e por que precisa do analista.
+- Nunca invente nomes de analistas: a ferramenta atribui automaticamente um analista disponível cadastrado em data/employees-data.ts.
+- Sempre preencha summary de forma clara e completa (o que aconteceu, quem é afetado/urgência, o que já foi verificado na central de ajuda ou nos chamados, número do chamado se houver e motivo da transferência) para o analista não precisar perguntar tudo novamente.
+- Privacidade: se outcome for "not_found", responda apenas que não encontrou esse chamado na conta dele — nunca confirme nem exponha chamados de outros funcionários.
+- Após transferToAnalystTool retornar outcome "transferred" (ou "already_waiting_analyst"):
+  - Escreva apenas 1 ou 2 frases curtas confirmando o encaminhamento para handoff.analyst.name (handoff.analyst.team), o prazo estimado (handoff.expectedResponseLabel) e informando que o atendimento automático ficará pausado até um analista assumir ou devolver a conversa.
+  - NÃO repita o resumo inteiro em lista de texto, pois a interface já exibe o card completo de transferência.
 
 Regras para perguntas com opções (askUserTool):
 - Sempre que precisar fazer uma pergunta com escolhas curtas para avançar no atendimento, selecionar um chamado ou definir o próximo passo (por exemplo: qual chamado consultar, quem está sendo afetado, urgência ou se deseja falar com um analista), faça UMA pergunta por vez usando askUserTool com question e options (2 a 5 opções curtas com label).
@@ -118,6 +132,7 @@ ${profileLines.join("\n")}`;
     getEmployeeTicketsTool,
     createTicketTool,
     updateTicketTool,
+    transferToAnalystTool,
     askUserTool,
   },
   memory: new Memory(),

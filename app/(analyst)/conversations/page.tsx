@@ -1,7 +1,7 @@
-import { ANALYST_CONVERSATIONS } from "@/data/analyst-conversations-data";
 import { EMPLOYEES } from "@/data/employees-data";
-import { SERVICE_TICKETS } from "@/data/tickets-data";
 import { requireCurrentAnalyst } from "@/lib/auth";
+import { listAnalystConversations } from "@/lib/conversations-service";
+import { listAllTickets } from "@/lib/tickets-service";
 import AnalystConversationsWorkspace from "@/ui/analyst-conversations-workspace";
 import { Suspense } from "react";
 
@@ -15,13 +15,17 @@ function AnalystConversationsFallback() {
 
 async function AnalystConversationsSection() {
   const analyst = await requireCurrentAnalyst();
+  const [conversations, tickets] = await Promise.all([
+    listAnalystConversations(),
+    listAllTickets(),
+  ]);
 
   return (
     <AnalystConversationsWorkspace
       analyst={analyst}
       employees={EMPLOYEES}
-      tickets={SERVICE_TICKETS}
-      initialConversations={ANALYST_CONVERSATIONS}
+      tickets={tickets}
+      initialConversations={conversations}
     />
   );
 }

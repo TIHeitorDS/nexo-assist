@@ -13,6 +13,33 @@ export const CURRENT_ANALYST: AnalystProfile = {
   available: true,
 };
 
+export const ANALYSTS: readonly AnalystProfile[] = [CURRENT_ANALYST];
+
+export const ANALYSTS_BY_ID: Record<string, AnalystProfile> =
+  Object.fromEntries(ANALYSTS.map((analyst) => [analyst.id, analyst]));
+
+export function findAnalystById(id: string): AnalystProfile | undefined {
+  const normalized = id.trim();
+  if (!normalized) return undefined;
+  return ANALYSTS_BY_ID[normalized];
+}
+
+export function getAvailableAnalyst(
+  preferredAnalystId?: string,
+): AnalystProfile {
+  if (preferredAnalystId) {
+    const preferred = findAnalystById(preferredAnalystId);
+    if (preferred?.available) {
+      return preferred;
+    }
+    if (preferred) {
+      return preferred;
+    }
+  }
+
+  return ANALYSTS.find((analyst) => analyst.available) ?? CURRENT_ANALYST;
+}
+
 export const EMPLOYEES: readonly Employee[] = [
   {
     id: "emp-ana-souza",
@@ -135,8 +162,11 @@ export function findAccountByEmail(email: string): AuthSession | undefined {
     return { role: "employee", employee };
   }
 
-  if (CURRENT_ANALYST.email.toLowerCase() === normalized) {
-    return { role: "analyst", analyst: CURRENT_ANALYST };
+  const analyst = ANALYSTS.find(
+    (item) => item.email.toLowerCase() === normalized,
+  );
+  if (analyst) {
+    return { role: "analyst", analyst };
   }
 
   return undefined;
@@ -145,8 +175,9 @@ export function findAccountByEmail(email: string): AuthSession | undefined {
 export function findAccountById(id: string): AuthSession | undefined {
   if (!id) return undefined;
 
-  if (id === CURRENT_ANALYST.id) {
-    return { role: "analyst", analyst: CURRENT_ANALYST };
+  const analyst = findAnalystById(id);
+  if (analyst) {
+    return { role: "analyst", analyst };
   }
 
   const employee = EMPLOYEES_BY_ID[id];

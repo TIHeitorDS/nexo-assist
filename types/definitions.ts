@@ -249,12 +249,22 @@ export interface ServiceTicket extends ServiceTicketOpening {
   resolvedAtLabel?: string;
   lastEvent: string;
   lastEventTime: string;
+  assignedAnalystId?: string;
+  assignedAnalystName?: string;
+  assignedTeam?: string;
   updates: readonly ServiceTicketUpdate[];
 }
 
 export type EnrichedEmployeeTicket = Omit<
   ServiceTicket,
-  "employeeId" | "resolvedAt" | "slaDueLabel" | "resolvedAtLabel" | "updates"
+  | "employeeId"
+  | "resolvedAt"
+  | "slaDueLabel"
+  | "resolvedAtLabel"
+  | "assignedAnalystId"
+  | "assignedAnalystName"
+  | "assignedTeam"
+  | "updates"
 > & {
   typeLabel: string;
   isOpen: boolean;
@@ -265,6 +275,9 @@ export type EnrichedEmployeeTicket = Omit<
   slaBusinessHoursOnly: boolean;
   canReopen: boolean;
   daysSinceResolved: number | null;
+  assignedAnalystId: string | null;
+  assignedAnalystName: string | null;
+  assignedTeam: string | null;
   updates: ServiceTicketUpdate[];
 };
 
@@ -309,6 +322,95 @@ export type HandoffReason =
   | "overdue_ticket"
   | "low_confidence";
 
+export interface AssignedAnalystSummary {
+  id: string;
+  name: string;
+  email: string;
+  initials: string;
+  team: string;
+}
+
+export interface TransferHandoffData {
+  reason: HandoffReason;
+  reasonLabel: string;
+  summary: string;
+  agentConfidence: number | null;
+  ticketCode: `${ServiceTicketType}-${number}` | null;
+  analyst: AssignedAnalystSummary;
+  expectedResponseLabel: string;
+  slaDeadlineLabel: string;
+  transferredAt: string;
+  transferredAtLabel: string;
+}
+
+export interface ConversationHandoffState {
+  employeeId: string;
+  threadId: string;
+  mode: ConversationMode;
+  ticketCode: `${ServiceTicketType}-${number}` | null;
+  assignedAnalystId: string | null;
+  assignedAnalystName: string | null;
+  assignedTeam: string | null;
+  handoffReason: HandoffReason | null;
+  handoffSummary: string | null;
+  agentConfidence: number | null;
+  slaDeadlineLabel: string | null;
+  expectedResponseLabel: string | null;
+  handoffAt: string | null;
+  assumedAt: string | null;
+  updatedAt: string;
+}
+
+export type HistoricalConversationMessage =
+  | {
+      id: string;
+      role: "client";
+      text: string;
+      createdAt: string;
+    }
+  | {
+      id: string;
+      role: "agent";
+      senderName: string;
+      badgeLabel: string;
+      text: string;
+      createdAt: string;
+    }
+  | {
+      id: string;
+      role: "analyst";
+      senderId: string;
+      senderName: string;
+      badgeLabel: string;
+      text: string;
+      createdAt: string;
+    }
+  | {
+      id: string;
+      role: "system";
+      text: string;
+      createdAt: string;
+    };
+
+export interface HistoricalConversation {
+  id: string;
+  employeeId: string;
+  ticketCode?: `${ServiceTicketType}-${number}`;
+  mode: ConversationMode;
+  assignedAnalystId?: string;
+  handoffReason?: HandoffReason;
+  handoffSummary?: string;
+  agentConfidence?: number;
+  slaDeadlineLabel?: string;
+  expectedResponseLabel?: string;
+  handoffAt?: string;
+  assumedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  unreadCount: number;
+  messages: readonly HistoricalConversationMessage[];
+}
+
 export type AnalystChatMessage =
   | {
       id: string;
@@ -346,18 +448,21 @@ export interface AnalystConversation {
   employeeId: string;
   ticketCode?: `${ServiceTicketType}-${number}`;
   mode: ConversationMode;
+  assignedAnalystId?: string;
+  assignedAnalystName?: string;
+  assignedTeam?: string;
   lastMessagePreview: string;
   lastMessageTime: string;
   unreadCount: number;
-  isTyping?: boolean;
-  showDoubleCheck?: boolean;
-  doubleCheckTone?: "primary" | "muted";
   tagDotTone: ConversationTagTone;
   tagLabel: string;
   slaDeadlineLabel?: string;
+  expectedResponseLabel?: string;
   handoffReason?: HandoffReason;
   handoffSummary?: string;
   agentConfidence?: number;
+  handoffAt?: string;
+  updatedAt: string;
   dayLabel: string;
   messages: readonly AnalystChatMessage[];
 }

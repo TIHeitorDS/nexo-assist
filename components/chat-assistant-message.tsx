@@ -2,6 +2,7 @@
 
 import ChatAskUserPrompt from "@/components/chat-ask-user-prompt";
 import ChatToolSteps from "@/components/chat-tool-steps";
+import HandoffCard from "@/components/handoff-card";
 import TicketCard from "@/components/ticket-card";
 import TicketSelectorCard from "@/components/ticket-selector-card";
 import type {
@@ -9,7 +10,11 @@ import type {
   NexoUIMessagePart,
   SuspendedToolCallData,
 } from "@/types/chat";
-import type { TicketDraftDecision } from "@/types/definitions";
+import type {
+  ConversationMode,
+  TicketDraftDecision,
+} from "@/types/definitions";
+import { ArrowRightLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Streamdown } from "streamdown";
 
@@ -21,12 +26,14 @@ export default function ChatAssistantMessage({
   message,
   isLastMessage,
   disabled = false,
+  conversationMode,
   onSelectOption,
   onDraftDecision,
 }: {
   message: NexoUIMessage;
   isLastMessage: boolean;
   disabled?: boolean;
+  conversationMode?: ConversationMode;
   onSelectOption?: (label: string, runId?: string) => void;
   onDraftDecision?: (
     decision: TicketDraftDecision,
@@ -34,6 +41,62 @@ export default function ChatAssistantMessage({
     editNotes?: string,
   ) => void;
 }) {
+  const senderRole = message.metadata?.senderRole;
+
+  if (senderRole === "system") {
+    const systemText = message.parts
+      .filter(
+        (part): part is Extract<NexoUIMessagePart, { type: "text" }> =>
+          part.type === "text" && part.text.trim().length > 0,
+      )
+      .map((part) => part.text.trim())
+      .join(" ");
+
+    if (!systemText) return null;
+
+    return (
+      <div className="flex w-full items-center gap-3 py-1">
+        <span aria-hidden="true" className="h-px flex-1 bg-ink/8" />
+        <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-ink-3">
+          <ArrowRightLeft aria-hidden="true" className="size-3.25 shrink-0" />
+          <span>{systemText}</span>
+        </div>
+        <span aria-hidden="true" className="h-px flex-1 bg-ink/8" />
+      </div>
+    );
+  }
+
+  if (senderRole === "analyst") {
+    const analystName = message.metadata?.senderName ?? "Analista";
+    const analystTeam = message.metadata?.senderTeam;
+    const badgeLabel = message.metadata?.badgeLabel ?? "Analista";
+    const textParts = message.parts.filter(
+      (part): part is Extract<NexoUIMessagePart, { type: "text" }> =>
+        part.type === "text" && part.text.trim().length > 0,
+    );
+
+    if (textParts.length === 0) return null;
+
+    return (
+      <div className="flex w-full flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+          <span className="font-semibold text-ink">{analystName}</span>
+          <span className="rounded-md bg-success-soft px-1.5 py-px text-[11px] font-semibold text-success-text">
+            {badgeLabel}
+          </span>
+          {analystTeam && <span className="text-ink-3">{analystTeam}</span>}
+        </div>
+        <div className="flex w-full max-w-150 flex-col gap-2 rounded-xl rounded-tl-sm border border-success/25 bg-success-soft/45 px-4 py-3 text-[14.5px] leading-normal text-ink">
+          {textParts.map((part, index) => (
+            <Streamdown key={`${message.id}-analyst-${index}`}>
+              {part.text}
+            </Streamdown>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   const suspendedByToolCallId = new Map<string, SuspendedToolCallData>();
   for (const part of message.parts) {
     if (part.type === "data-tool-call-suspended" && part.data.toolCallId) {
@@ -199,6 +262,24 @@ export default function ChatAssistantMessage({
     }
 
     if (
+      part.type === "tool-transferToAnalystTool" &&
+      part.state === "output-available" &&
+      (part.output.outcome === "transferred" ||
+        part.output.outcome === "already_waiting_analyst") &&
+      part.output.handoff
+    ) {
+      flushBubble(`${message.id}-bubble-before-handoff-${index}`);
+      blocks.push(
+        <HandoffCard
+          key={`${message.id}-handoff-${index}`}
+          handoff={part.output.handoff}
+          conversationMode={conversationMode ?? part.output.conversationMode}
+        />,
+      );
+      return;
+    }
+
+    if (
       part.type === "tool-getEmployeeTicketsTool" &&
       part.state === "output-available" &&
       part.output.display === "detail" &&
@@ -209,6 +290,24 @@ export default function ChatAssistantMessage({
         <TicketCard
           key={`${message.id}-ticket-${index}`}
           ticket={part.output.tickets[0]}
+        />,
+      );
+      return;
+    }
+
+    if (
+      part.type === "tool-transferToAnalystTool" &&
+      part.state === "output-available" &&
+      (part.output.outcome === "transferred" ||
+        part.output.outcome === "already_waiting_analyst") &&
+      part.output.handoff
+    ) {
+      flushBubble(`${message.id}-bubble-before-handoff-${index}`);
+      blocks.push(
+        <HandoffCard
+          key={`${message.id}-handoff-${index}`}
+          handoff={part.output.handoff}
+          conversationMode={conversationMode ?? part.output.conversationMode}
         />,
       );
       return;

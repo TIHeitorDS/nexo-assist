@@ -279,6 +279,46 @@ function toToolStepItems(
             : "preparando atualização do chamado…",
         });
       }
+      return;
+    }
+
+    if (part.type === "tool-transferToAnalystTool") {
+      if (
+        part.state === "input-streaming" ||
+        part.state === "input-available"
+      ) {
+        items.push({
+          key: `${messageId}-${index}`,
+          tone: "loading",
+          label: "transferindo para um analista…",
+        });
+      } else if (part.state === "output-available") {
+        if (part.output.outcome === "transferred" && part.output.handoff) {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: `transferiu para ${part.output.handoff.analyst.name} (${part.output.handoff.analyst.team})`,
+          });
+        } else if (part.output.outcome === "already_waiting_analyst") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: "conversa já aguardando analista",
+          });
+        } else {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: "verificou o chamado informado",
+          });
+        }
+      } else if (part.state === "output-error") {
+        items.push({
+          key: `${messageId}-${index}`,
+          tone: "error",
+          label: "erro ao transferir para um analista",
+        });
+      }
     }
   });
 

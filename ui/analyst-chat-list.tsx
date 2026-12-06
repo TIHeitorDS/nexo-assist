@@ -6,7 +6,8 @@ import type {
   ConversationTagTone,
   Employee,
 } from "@/types/definitions";
-import { CheckCheck, Search } from "lucide-react";
+import { Search } from "lucide-react";
+import { Streamdown } from "streamdown";
 
 const TAG_DOT_CLASSES: Record<ConversationTagTone, string> = {
   danger: "bg-danger",
@@ -229,26 +230,9 @@ export default function AnalystChatList({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {conversation.showDoubleCheck && (
-                      <CheckCheck
-                        aria-hidden="true"
-                        className={`size-3.75 shrink-0 ${
-                          conversation.doubleCheckTone === "muted"
-                            ? "text-ink-3"
-                            : "text-primary"
-                        }`}
-                      />
-                    )}
-
-                    <span
-                      className={`min-w-0 flex-1 truncate text-[13.5px] ${
-                        conversation.isTyping
-                          ? "italic text-success-text"
-                          : "text-ink-3"
-                      }`}
-                    >
+                    <Streamdown className="min-w-0 flex-1 truncate text-[13.5px] text-ink-3">
                       {conversation.lastMessagePreview}
-                    </span>
+                    </Streamdown>
 
                     {hasUnread && (
                       <span
