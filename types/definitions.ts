@@ -57,7 +57,8 @@ export interface EmployeeTopBarProps {
 
 // Tickets
 export type TicketTone = "warning" | "primary" | "success" | "neutral";
-export type TicketDraftState = "pending" | "confirmed" | "cancelled";
+export type TicketDraftState = "pending" | "confirmed" | "edited" | "cancelled";
+export type TicketDraftDecision = "confirm" | "edit" | "cancel";
 
 export interface TicketCardField {
   label: string;
@@ -69,7 +70,16 @@ export interface TicketCardField {
 
 export interface TicketDraftData extends ServiceTicketOpening {
   draftCode: string;
+  affectedLabel?: string;
   slaNote?: string;
+}
+
+export interface TicketDraftActionsProps {
+  disabled?: boolean;
+  shortcutEnabled?: boolean;
+  onConfirm?: () => void;
+  onEdit?: (editNotes?: string) => void;
+  onCancel?: () => void;
 }
 
 export type TicketCardProps =
@@ -81,8 +91,10 @@ export type TicketCardProps =
       ticket?: never;
       draft: TicketDraftData;
       draftState?: TicketDraftState;
+      disabled?: boolean;
+      shortcutEnabled?: boolean;
       onConfirm?: () => void;
-      onEdit?: () => void;
+      onEdit?: (editNotes?: string) => void;
       onCancel?: () => void;
     };
 

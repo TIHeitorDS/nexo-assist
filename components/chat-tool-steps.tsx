@@ -1,5 +1,7 @@
 import {
   type EmployeeTicketsToolInput,
+  type SuspendedToolPartData,
+  isCreateTicketResult,
   isEmployeeTicketsResult,
   isNamedToolPart,
   normalizeTicketCode,
@@ -11,6 +13,17 @@ interface ToolStepItem {
   key: string;
   tone: "loading" | "done" | "error";
   label: string;
+}
+
+function hasSuspendedPartForToolCall(
+  parts: UIMessage["parts"],
+  toolCallId: string,
+): boolean {
+  return parts.some((part) => {
+    if (part.type !== "data-tool-call-suspended") return false;
+    const data = (part as { data?: SuspendedToolPartData }).data;
+    return data?.toolCallId === toolCallId;
+  });
 }
 
 function toToolStepItems(
@@ -90,6 +103,82 @@ function toToolStepItems(
           label: ticketCode
             ? `erro ao consultar o ${ticketCode}`
             : "erro ao consultar seus chamados",
+        });
+      }
+      return;
+    }
+
+    if (isNamedToolPart(part, "tool-createTicketTool")) {
+      if (part.state === "output-available") {
+        const output = isCreateTicketResult(part.output) ? part.output : null;
+
+        if (output?.outcome === "created" && output.ticket) {
+          items.push({
+            key: `${messageId}-${index}-priority`,
+            tone: "done",
+            label: "classificou a prioridade",
+          });
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: `abriu o chamado ${output.ticket.code}`,
+          });
+        } else if (output?.outcome === "edit_requested") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: "solicitou ajuste no rascunho",
+          });
+        } else if (output?.outcome === "cancelled") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: "cancelou a abertura do chamado",
+          });
+        } else {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: "processou o chamado",
+          });
+        }
+        return;
+      }
+
+      if (part.state === "output-error") {
+        items.push({
+          key: `${messageId}-${index}`,
+          tone: "error",
+          label: "erro ao abrir o chamado",
+        });
+        return;
+      }
+
+      if (
+        part.state === "input-available" &&
+        hasSuspendedPartForToolCall(parts, part.toolCallId)
+      ) {
+        items.push({
+          key: `${messageId}-${index}-priority`,
+          tone: "done",
+          label: "classificou a prioridade",
+        });
+        items.push({
+          key: `${messageId}-${index}`,
+          tone: "done",
+          label: "montou o rascunho do chamado",
+        });
+        return;
+      }
+
+      if (
+        part.state === "input-streaming" ||
+        part.state === "input-available"
+      ) {
+        items.push({
+          key: `${messageId}-${index}`,
+          tone: "loading",
+          label: "preparando rascunho do chamado…",
         });
       }
     }

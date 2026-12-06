@@ -11,31 +11,41 @@ import {
   resolveAssistantTicketDisplay,
   toTicketSelectorItems,
 } from "@/lib/chat-message-parts";
+import type { TicketDraftDecision } from "@/types/definitions";
 import type { UIMessage } from "ai";
 import { Streamdown } from "streamdown";
 
 export default function ChatAssistantMessage({
   message,
-  nextMessage,
+  laterMessages = [],
   isLastMessage,
   disabled = false,
   onSelectOption,
+  onDraftDecision,
 }: {
   message: UIMessage;
-  nextMessage?: UIMessage;
+  laterMessages?: readonly UIMessage[];
   isLastMessage: boolean;
   disabled?: boolean;
   onSelectOption?: (label: string, runId?: string) => void;
+  onDraftDecision?: (
+    decision: TicketDraftDecision,
+    runId?: string,
+    editNotes?: string,
+  ) => void;
 }) {
-  const runId = extractSuspendedRunId(message);
   const {
     detailTicket,
+    draftTicket,
     selectorTickets,
     pairedTicketAskUserPart,
     pairedTicketAskUserInput,
     selectedTicketCode,
     hasAssistantBubble,
-  } = resolveAssistantTicketDisplay(message, nextMessage);
+  } = resolveAssistantTicketDisplay(message, laterMessages);
+
+  const isDraftActionable =
+    draftTicket?.state === "pending" && isLastMessage && !disabled;
 
   return (
     <div className="flex w-full flex-col gap-1.5">
@@ -57,6 +67,11 @@ export default function ChatAssistantMessage({
             }
 
             if (isNamedToolPart(part, "tool-askUserTool")) {
+              const askUserRunId = extractSuspendedRunId(
+                message,
+                part.toolCallId,
+              );
+
               return (
                 <ChatAskUserPrompt
                   key={`${message.id}-${index}`}
@@ -65,7 +80,7 @@ export default function ChatAssistantMessage({
                     Boolean(selectorTickets) && part === pairedTicketAskUserPart
                   }
                   disabled={disabled || !isLastMessage}
-                  runId={runId}
+                  runId={askUserRunId}
                   onSelectOption={onSelectOption}
                 />
               );
@@ -74,6 +89,20 @@ export default function ChatAssistantMessage({
             return null;
           })}
         </div>
+      )}
+
+      {draftTicket && (
+        <TicketCard
+          draft={draftTicket.draft}
+          draftState={draftTicket.state}
+          disabled={!isDraftActionable}
+          shortcutEnabled={isDraftActionable}
+          onConfirm={() => onDraftDecision?.("confirm", draftTicket.runId)}
+          onEdit={(editNotes) =>
+            onDraftDecision?.("edit", draftTicket.runId, editNotes)
+          }
+          onCancel={() => onDraftDecision?.("cancel", draftTicket.runId)}
+        />
       )}
 
       {selectorTickets && (
@@ -94,11 +123,17 @@ export default function ChatAssistantMessage({
 
             const label =
               matchingOption?.label ?? `${selected.code} · ${selected.title}`;
+            const pairedRunId = pairedTicketAskUserPart
+              ? extractSuspendedRunId(
+                  message,
+                  pairedTicketAskUserPart.toolCallId,
+                )
+              : undefined;
             const shouldResume =
               pairedTicketAskUserPart?.state === "input-available" &&
-              Boolean(runId);
+              Boolean(pairedRunId);
 
-            onSelectOption?.(label, shouldResume ? runId : undefined);
+            onSelectOption?.(label, shouldResume ? pairedRunId : undefined);
           }}
         />
       )}

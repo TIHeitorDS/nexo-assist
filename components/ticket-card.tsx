@@ -1,3 +1,4 @@
+import TicketDraftActions from "@/components/ticket-draft-actions";
 import {
   SERVICE_DESK_SLA_RULES,
   SERVICE_TICKET_TYPES,
@@ -40,8 +41,14 @@ const DRAFT_STATUS_META: Record<
 > = {
   pending: { label: "Aguardando confirmação", tone: "warning" },
   confirmed: { label: "Confirmado", tone: "success" },
+  edited: { label: "Ajuste solicitado", tone: "neutral" },
   cancelled: { label: "Cancelado", tone: "neutral" },
 };
+
+function formatDraftNote(note: string): string {
+  const trimmed = note.trim().replace(/^·\s*/, "");
+  return `· ${trimmed}`;
+}
 
 interface TicketCardViewModel {
   kind: string;
@@ -117,12 +124,17 @@ function buildDraftModel(
         label: "Prioridade",
         value: slaRule.label,
         dotTone: getPriorityTone(draft.priority),
-        note: draft.slaNote ?? `· resposta em até ${slaRule.slaLabel}`,
+        note: draft.slaNote
+          ? formatDraftNote(draft.slaNote)
+          : `· resposta em até ${slaRule.slaLabel}`,
       },
-      { label: "Afetados", value: AFFECTED_SCOPE_LABELS[draft.affected] },
+      {
+        label: "Afetados",
+        value: draft.affectedLabel ?? AFFECTED_SCOPE_LABELS[draft.affected],
+      },
     ],
     showConfirmationActions: draftState === "pending",
-    isCancelled: draftState === "cancelled",
+    isCancelled: draftState === "cancelled" || draftState === "edited",
   };
 }
 
@@ -211,34 +223,13 @@ export default function TicketCard(props: TicketCardProps) {
       </div>
 
       {!props.ticket && model.showConfirmationActions && (
-        <div className="flex items-center gap-1.5 border-t border-rule bg-desk py-2 pr-3.5 pl-2">
-          <button
-            type="button"
-            onClick={props.onConfirm}
-            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-cta pr-2.5 pl-3.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-primary-hover"
-          >
-            <span>Confirmar</span>
-            <kbd className="rounded-md bg-white/14 px-1.25 py-px font-sans text-[11.5px] font-normal text-white/80">
-              ⌘↵
-            </kbd>
-          </button>
-
-          <button
-            type="button"
-            onClick={props.onEdit}
-            className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-ink/12 bg-paper px-3.5 text-[13.5px] font-medium text-ink shadow-[0_1px_2px_rgb(27_36_49/0.05)] transition-colors hover:bg-card"
-          >
-            Editar
-          </button>
-
-          <button
-            type="button"
-            onClick={props.onCancel}
-            className="inline-flex h-9 cursor-pointer items-center rounded-lg px-3.5 text-[13.5px] font-medium text-ink-2 transition-colors hover:bg-ink/5"
-          >
-            Cancelar
-          </button>
-        </div>
+        <TicketDraftActions
+          disabled={props.disabled}
+          shortcutEnabled={props.shortcutEnabled}
+          onConfirm={props.onConfirm}
+          onEdit={props.onEdit}
+          onCancel={props.onCancel}
+        />
       )}
     </article>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import type { TicketDraftDecision } from "@/types/definitions";
 import ChatComposer from "@/ui/chat-composer";
 import ChatMessageThread from "@/ui/chat-message-thread";
 import EmployeeTopBar from "@/ui/employee-top-bar";
@@ -15,7 +16,7 @@ export default function EmployeeChatWorkspace() {
       api: "/api/chat",
       prepareSendMessagesRequest: ({ messages, body }) => {
         const resume = body?.resume as
-          | { runId: string; resumeData: string }
+          | { runId: string; resumeData: unknown }
           | undefined;
 
         if (resume) {
@@ -62,6 +63,54 @@ export default function EmployeeChatWorkspace() {
 
   const userMessageCount = messages.filter((m) => m.role === "user").length;
 
+  function handleDraftDecision(
+    decision: TicketDraftDecision,
+    runId?: string,
+    editNotes?: string,
+  ) {
+    const trimmedNotes = editNotes?.trim();
+
+    if (decision === "confirm") {
+      sendMessage(
+        { text: "Confirmar abertura do chamado" },
+        runId
+          ? { body: { resume: { runId, resumeData: { decision: "confirm" } } } }
+          : undefined,
+      );
+      return;
+    }
+
+    if (decision === "cancel") {
+      sendMessage(
+        { text: "Cancelar abertura do chamado" },
+        runId
+          ? { body: { resume: { runId, resumeData: { decision: "cancel" } } } }
+          : undefined,
+      );
+      return;
+    }
+
+    sendMessage(
+      {
+        text: trimmedNotes
+          ? `Quero ajustar o rascunho: ${trimmedNotes}`
+          : "Quero editar os dados do rascunho",
+      },
+      runId
+        ? {
+            body: {
+              resume: {
+                runId,
+                resumeData: trimmedNotes
+                  ? { decision: "edit", editNotes: trimmedNotes }
+                  : { decision: "edit" },
+              },
+            },
+          }
+        : undefined,
+    );
+  }
+
   return (
     <>
       <EmployeeTopBar
@@ -91,6 +140,7 @@ export default function EmployeeChatWorkspace() {
                 : undefined,
             )
           }
+          onDraftDecision={handleDraftDecision}
         />
 
         <ChatComposer

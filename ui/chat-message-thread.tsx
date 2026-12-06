@@ -2,16 +2,23 @@
 
 import ChatAssistantMessage from "@/components/chat-assistant-message";
 import ChatUserMessage from "@/components/chat-user-message";
+import type { TicketDraftDecision } from "@/types/definitions";
 import type { UIMessage } from "ai";
 
 export default function ChatMessageThread({
   messages,
   disabled = false,
   onSelectOption,
+  onDraftDecision,
 }: {
   messages: UIMessage[];
   disabled?: boolean;
   onSelectOption?: (label: string, runId?: string) => void;
+  onDraftDecision?: (
+    decision: TicketDraftDecision,
+    runId?: string,
+    editNotes?: string,
+  ) => void;
 }) {
   return (
     <section
@@ -28,10 +35,11 @@ export default function ChatMessageThread({
             <ChatAssistantMessage
               key={message.id}
               message={message}
-              nextMessage={messages[messageIndex + 1]}
+              laterMessages={messages.slice(messageIndex + 1)}
               isLastMessage={messageIndex === messages.length - 1}
               disabled={disabled}
               onSelectOption={onSelectOption}
+              onDraftDecision={onDraftDecision}
             />
           );
         })}

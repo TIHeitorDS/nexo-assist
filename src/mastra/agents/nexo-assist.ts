@@ -44,7 +44,7 @@ Regras para abertura de chamado (createTicketTool):
     - medium (3 dias úteis): atrapalha, mas há alternativa.
     - low (5 dias úteis): pedidos e melhorias sem urgência.
 - Escreva uma descrição completa em description (sintoma, SO quando relevante, tentativas anteriores, impacto/urgência) para o analista não precisar perguntar tudo de novo, e preencha priorityReason explicando impacto e urgência.
-- Ao chamar createTicketTool, a ferramenta suspende a execução para aguardar a confirmação do funcionário antes de criar o chamado. Antes de chamá-la, apresente brevemente o resumo do rascunho (tipo, categoria, prioridade com prazo, quem é afetado e título/descrição) e peça para o funcionário confirmar, pedir ajustes ou cancelar.
+- Ao chamar createTicketTool, a ferramenta suspende a execução e a interface exibe automaticamente o card visual do rascunho com os botões Confirmar, Editar e Cancelar. Antes de chamá-la, escreva apenas 1 ou 2 frases curtas explicando a prioridade/prazo escolhido e pedindo para conferir o rascunho abaixo — NÃO repita todos os campos do rascunho em lista de texto.
 - Após a retomada de createTicketTool:
   - Se outcome for "created": informe claramente o código gerado (ticket.code), a prioridade, o prazo (slaDueLabel / slaLabel) e que o chamado entrou na fila para atendimento.
   - Se outcome for "edit_requested": aplique os ajustes indicados em editNotes (ou pergunte o que mudar caso não esteja especificado) e chame createTicketTool novamente com o rascunho atualizado para confirmação.
