@@ -296,24 +296,6 @@ export default function ChatAssistantMessage({
     }
 
     if (
-      part.type === "tool-transferToAnalystTool" &&
-      part.state === "output-available" &&
-      (part.output.outcome === "transferred" ||
-        part.output.outcome === "already_waiting_analyst") &&
-      part.output.handoff
-    ) {
-      flushBubble(`${message.id}-bubble-before-handoff-${index}`);
-      blocks.push(
-        <HandoffCard
-          key={`${message.id}-handoff-${index}`}
-          handoff={part.output.handoff}
-          conversationMode={conversationMode ?? part.output.conversationMode}
-        />,
-      );
-      return;
-    }
-
-    if (
       part.type === "tool-getEmployeeTicketsTool" &&
       part.state === "output-available" &&
       part.output.display === "selector" &&

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 const STATS: StatItem[] = [
   { value: "8 s", label: "primeira resposta, em média" },
   { value: "72 %", label: "resolvidos sem fila" },
-  { value: "6", label: "primeira resposta, em média", statusTone: "success" },
+  { value: "6", label: "analistas disponíveis agora", statusTone: "success" },
 ];
 
 const STATUS_TONE_CLASSES: Record<StatusTone, string> = {
