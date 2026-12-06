@@ -1,5 +1,10 @@
 import { Schibsted_Grotesk, Newsreader } from "next/font/google";
+import { Metadata } from "next";
 import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "Nexo Assist",
+};
 
 const schibsted = Schibsted_Grotesk({
   variable: "--font-schibsted-grotesk",
