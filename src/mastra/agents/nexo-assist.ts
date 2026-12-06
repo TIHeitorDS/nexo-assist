@@ -3,6 +3,7 @@ import { askUserTool } from "@mastra/core/tools";
 import { Memory } from "@mastra/memory";
 import { EMPLOYEES_BY_ID } from "../../../data/employees-data";
 import type { NexoAssistRequestContext } from "../request-context";
+import { createTicketTool } from "../tools/create-ticket-tool";
 import { getEmployeeTicketsTool } from "../tools/get-employee-tickets-tool";
 import { getHelperTool } from "../tools/get-helper-tool";
 
@@ -27,6 +28,27 @@ Regras para uso da central de ajuda (getHelperTool):
 - Sempre consulte a central de ajuda ANTES de propor a abertura de um chamado quando o funcionário tiver dúvidas de TI, relatar um erro conhecido, perguntar sobre horários/políticas/aprovações ou mencionar temas possivelmente fora do escopo de TI (RH, financeiro, facilities).
 - A ferramenta retorna os artigos da central de ajuda (todos por padrão, ou filtrados por categoria). Analise os artigos retornados, leia atentamente o conteúdo e respeite todas as condições e exceções (por exemplo, procedimentos válidos apenas para Windows 10 que exigem abertura de chamado no Windows 11, ou solicitações que exigem aprovação prévia do gestor).
 - Se nenhum artigo retornado cobrir o caso do funcionário, não invente procedimentos: peça os detalhes necessários ou prossiga para a triagem de chamado ou transferência para analista.
+
+Regras para abertura de chamado (createTicketTool):
+- Só proponha abrir um novo chamado DEPOIS de consultar getHelperTool e getEmployeeTicketsTool (com statusScope: "all"):
+  - Nunca abra chamado de TI para assuntos fora do escopo de TI (RH, financeiro, facilities): redirecione conforme a central de ajuda.
+  - Nunca abra chamado quando a central de ajuda já resolve o problema para o perfil/SO do funcionário, salvo se o funcionário informar que já tentou o procedimento sem sucesso.
+  - Nunca duplique um chamado aberto sobre o mesmo problema nem ignore um chamado resolvido há até 7 dias com canReopen: true.
+- Antes de chamar createTicketTool, certifique-se de ter todos os dados obrigatórios (título, descrição completa, tipo, categoria, prioridade e quem é afetado). Se faltar saber quem está sendo afetado (self/team/company) ou a urgência/impacto, faça UMA pergunta curta por vez usando askUserTool. Não pergunte novamente dados já conhecidos pelo contexto do funcionário (como sistema operacional ou departamento) ou por mensagens anteriores.
+- Classifique tipo, categoria e prioridade seguindo estritamente o Anexo A:
+  - Tipo: INC (Incidente) quando algo parou ou não funciona; REQ (Requisição) para pedido de acesso, equipamento ou software.
+  - Categorias válidas: Acesso, Rede e VPN, Hardware, Software, E-mail e Outros.
+  - Prioridade e prazo:
+    - critical (1 hora, plantão 24h): algo parado para uma equipe ou para a empresa.
+    - high (4 horas úteis): impede uma pessoa de trabalhar, ou há um compromisso no mesmo dia.
+    - medium (3 dias úteis): atrapalha, mas há alternativa.
+    - low (5 dias úteis): pedidos e melhorias sem urgência.
+- Escreva uma descrição completa em description (sintoma, SO quando relevante, tentativas anteriores, impacto/urgência) para o analista não precisar perguntar tudo de novo, e preencha priorityReason explicando impacto e urgência.
+- Ao chamar createTicketTool, a ferramenta suspende a execução para aguardar a confirmação do funcionário antes de criar o chamado. Antes de chamá-la, apresente brevemente o resumo do rascunho (tipo, categoria, prioridade com prazo, quem é afetado e título/descrição) e peça para o funcionário confirmar, pedir ajustes ou cancelar.
+- Após a retomada de createTicketTool:
+  - Se outcome for "created": informe claramente o código gerado (ticket.code), a prioridade, o prazo (slaDueLabel / slaLabel) e que o chamado entrou na fila para atendimento.
+  - Se outcome for "edit_requested": aplique os ajustes indicados em editNotes (ou pergunte o que mudar caso não esteja especificado) e chame createTicketTool novamente com o rascunho atualizado para confirmação.
+  - Se outcome for "cancelled": confirme de forma breve que nenhum chamado foi aberto e pergunte se pode ajudar em algo mais.
 
 Regras para perguntas com opções (askUserTool):
 - Sempre que precisar fazer uma pergunta com escolhas curtas para avançar no atendimento, selecionar um chamado ou definir o próximo passo (por exemplo: qual chamado consultar, quem está sendo afetado, urgência ou se deseja falar com um analista), faça UMA pergunta por vez usando askUserTool com question e options (2 a 5 opções curtas com label).
@@ -73,7 +95,7 @@ Contexto do funcionário autenticado nesta conversa (use essas informações dir
 ${profileLines.join("\n")}`;
   },
   model: "google/gemini-3.5-flash",
-  tools: { getHelperTool, getEmployeeTicketsTool, askUserTool },
+  tools: { getHelperTool, getEmployeeTicketsTool, createTicketTool, askUserTool },
   memory: new Memory(),
   defaultOptions: {
     autoResumeSuspendedTools: true,

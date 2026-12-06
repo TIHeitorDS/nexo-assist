@@ -2,79 +2,11 @@ import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { getEmployeeTickets } from "../../../lib/tickets-service";
 import { authenticatedEmployeeContextSchema } from "../request-context";
-
-const TICKET_TYPES = ["INC", "REQ"] as const;
-
-const TICKET_CATEGORIES = [
-  "Acesso",
-  "Rede e VPN",
-  "Hardware",
-  "Software",
-  "E-mail",
-  "Outros",
-] as const;
-
-const TICKET_PRIORITIES = ["critical", "high", "medium", "low"] as const;
-
-const TICKET_AFFECTED_SCOPES = [
-  "self",
-  "team",
-  "company",
-  "unknown",
-] as const;
-
-const TICKET_STATUSES = [
-  "waiting_analyst",
-  "in_progress",
-  "approved",
-  "resolved",
-] as const;
-
-const TICKET_TONES = ["warning", "primary", "success", "neutral"] as const;
-
-const TICKET_STATUS_SCOPES = ["open", "resolved", "all"] as const;
-
-const ticketCategorySchema = z.enum(TICKET_CATEGORIES);
-const ticketStatusScopeSchema = z.enum(TICKET_STATUS_SCOPES);
-
-const ticketUpdateSchema = z.object({
-  id: z.string(),
-  author: z.enum(["employee", "agent", "analyst", "system"]),
-  message: z.string(),
-  createdAt: z.string(),
-});
-
-const employeeTicketSchema = z.object({
-  code: z.string(),
-  type: z.enum(TICKET_TYPES),
-  typeLabel: z.string(),
-  title: z.string(),
-  description: z.string(),
-  category: ticketCategorySchema,
-  priority: z.enum(TICKET_PRIORITIES),
-  priorityLabel: z.string(),
-  affected: z.enum(TICKET_AFFECTED_SCOPES),
-  affectedLabel: z.string(),
-  status: z.enum(TICKET_STATUSES),
-  statusLabel: z.string(),
-  statusTone: z.enum(TICKET_TONES),
-  isOpen: z.boolean(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  resolvedAt: z.string().nullable(),
-  openedAt: z.string(),
-  updatedAtLabel: z.string(),
-  resolvedAtLabel: z.string().nullable(),
-  slaLabel: z.string(),
-  slaDueLabel: z.string().nullable(),
-  slaBusinessHoursOnly: z.boolean(),
-  isOverdue: z.boolean(),
-  canReopen: z.boolean(),
-  daysSinceResolved: z.number().int().nonnegative().nullable(),
-  lastEvent: z.string(),
-  lastEventTime: z.string(),
-  updates: z.array(ticketUpdateSchema),
-});
+import {
+  employeeTicketSchema,
+  ticketCategorySchema,
+  ticketStatusScopeSchema,
+} from "./ticket-schemas";
 
 export const getEmployeeTicketsTool = createTool({
   id: "get-employee-tickets",

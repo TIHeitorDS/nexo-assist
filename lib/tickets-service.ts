@@ -8,11 +8,42 @@ import type {
   EnrichedEmployeeTicket,
   ServiceTicket,
   ServiceTicketCategory,
+  ServiceTicketPriority,
+  ServiceTicketType,
+  TicketDraftData,
 } from "../types/definitions";
 
 export type { EnrichedEmployeeTicket };
 
 export type EmployeeTicketStatusScope = "open" | "resolved" | "all";
+export type CreateEmployeeTicketAffectedScope = "self" | "team" | "company";
+
+export interface CreateTicketDraftInput {
+  type: ServiceTicketType;
+  title: string;
+  description: string;
+  category: ServiceTicketCategory;
+  priority: ServiceTicketPriority;
+  affected: CreateEmployeeTicketAffectedScope;
+  affectedLabel?: string;
+  priorityReason: string;
+}
+
+export interface CreatedTicketDraft extends TicketDraftData {
+  typeLabel: string;
+  priorityLabel: string;
+  affected: CreateEmployeeTicketAffectedScope;
+  affectedLabel: string;
+  slaLabel: string;
+  slaNote: string;
+  slaBusinessHoursOnly: boolean;
+  priorityReason: string;
+}
+
+export interface CreateEmployeeTicketParams extends CreateTicketDraftInput {
+  employeeId: string;
+  referenceDate?: Date;
+}
 
 export interface GetEmployeeTicketsParams {
   employeeId: string;
@@ -45,6 +76,105 @@ export interface GetEmployeeTicketsResult {
 
 const DATASET_REFERENCE_DATE = new Date("2026-10-21T10:15:00-03:00");
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
+const TICKET_STORE_SYMBOL = Symbol.for("nexo-assist.tickets-store");
+
+const DEFAULT_AFFECTED_LABELS: Record<
+  CreateEmployeeTicketAffectedScope,
+  string
+> = {
+  self: "Somente você",
+  team: "Minha equipe",
+  company: "Toda a empresa",
+};
+
+const PRIORITY_LABELS: Record<ServiceTicketPriority, string> = {
+  critical: "prioridade crítica",
+  high: "prioridade alta",
+  medium: "prioridade média",
+  low: "prioridade baixa",
+};
+
+function cloneTicket(ticket: ServiceTicket): ServiceTicket {
+  return {
+    ...ticket,
+    updates: ticket.updates.map((update) => ({ ...update })),
+  };
+}
+
+function getTicketStore(): ServiceTicket[] {
+  const globalStore = globalThis as typeof globalThis & {
+    [TICKET_STORE_SYMBOL]?: ServiceTicket[];
+  };
+
+  if (!globalStore[TICKET_STORE_SYMBOL]) {
+    globalStore[TICKET_STORE_SYMBOL] = SERVICE_TICKETS.map(cloneTicket);
+  }
+
+  return globalStore[TICKET_STORE_SYMBOL];
+}
+
+function formatTimeLabel(date: Date): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "America/Sao_Paulo",
+  }).format(date);
+}
+
+function formatSlaNote(priority: ServiceTicketPriority): string {
+  const slaRule = SERVICE_DESK_SLA_RULES[priority];
+  if (priority === "critical") {
+    return `resposta em até ${slaRule.slaLabel} (plantão 24h)`;
+  }
+
+  return `resposta em até ${slaRule.slaLabel}`;
+}
+
+function getNextTicketCode(
+  type: ServiceTicketType,
+  tickets: readonly ServiceTicket[],
+): `${ServiceTicketType}-${number}` {
+  const fallbackBase = type === "INC" ? 20000 : 10000;
+  const prefix = `${type}-`;
+
+  let maxNumber = fallbackBase;
+  for (const ticket of tickets) {
+    if (!ticket.code.startsWith(prefix)) continue;
+    const parsed = Number.parseInt(ticket.code.slice(prefix.length), 10);
+    if (!Number.isNaN(parsed) && parsed > maxNumber) {
+      maxNumber = parsed;
+    }
+  }
+
+  return `${type}-${maxNumber + 1}`;
+}
+
+export function buildTicketDraft(
+  input: CreateTicketDraftInput,
+): CreatedTicketDraft {
+  const slaRule = SERVICE_DESK_SLA_RULES[input.priority];
+  const typeInfo = SERVICE_TICKET_TYPES[input.type];
+  const normalizedAffectedLabel =
+    input.affectedLabel?.trim() || DEFAULT_AFFECTED_LABELS[input.affected];
+
+  return {
+    draftCode: `Rascunho · ${input.type}`,
+    type: input.type,
+    typeLabel: typeInfo.label,
+    title: input.title.trim(),
+    description: input.description.trim(),
+    category: input.category,
+    priority: input.priority,
+    priorityLabel: PRIORITY_LABELS[input.priority],
+    affected: input.affected,
+    affectedLabel: normalizedAffectedLabel,
+    slaLabel: slaRule.slaLabel,
+    slaNote: formatSlaNote(input.priority),
+    slaBusinessHoursOnly: slaRule.businessHoursOnly,
+    priorityReason: input.priorityReason.trim(),
+  };
+}
 
 function normalizeTicketCode(code?: string): string | null {
   const trimmed = code?.trim();
@@ -132,12 +262,12 @@ function compareTicketsRecency(
  * Camada de acesso aos chamados de um funcionário autenticado.
  * Sempre filtra por employeeId antes de qualquer outro critério para garantir
  * que chamados de outros funcionários nunca sejam expostos ou confirmados.
- * Hoje lê os dados em memória (SERVICE_TICKETS); em uma futura migração
- * para banco de dados (ex.: LibSQL/Postgres), basta substituir esta função.
+ * Hoje lê e grava os dados em memória (inicializados a partir de SERVICE_TICKETS);
+ * em uma futura migração para banco de dados (ex.: LibSQL/Postgres), basta substituir esta camada.
  */
 export async function getEmployeeTickets(
   params: GetEmployeeTicketsParams,
-  source: readonly ServiceTicket[] = SERVICE_TICKETS,
+  source: readonly ServiceTicket[] = getTicketStore(),
 ): Promise<GetEmployeeTicketsResult> {
   const {
     employeeId,
@@ -197,4 +327,57 @@ export async function getEmployeeTickets(
     returnedCount: filtered.length,
     tickets: filtered,
   };
+}
+
+/**
+ * Cria um novo chamado vinculado exclusivamente ao funcionário autenticado
+ * na store em memória (pronta para troca futura por persistência em banco).
+ */
+export async function createEmployeeTicket(
+  params: CreateEmployeeTicketParams,
+  targetStore: ServiceTicket[] = getTicketStore(),
+): Promise<EnrichedEmployeeTicket> {
+  const { employeeId, referenceDate } = params;
+  const draft = buildTicketDraft(params);
+  const now = referenceDate ?? new Date();
+  const isoNow = now.toISOString();
+  const timeLabel = formatTimeLabel(now);
+  const code = getNextTicketCode(draft.type, targetStore);
+  const numericSuffix = code.split("-")[1] ?? String(Date.now());
+
+  const newTicket: ServiceTicket = {
+    code,
+    employeeId,
+    type: draft.type,
+    title: draft.title,
+    description: draft.description,
+    category: draft.category,
+    priority: draft.priority,
+    priorityLabel: draft.priorityLabel,
+    affected: draft.affected,
+    affectedLabel: draft.affectedLabel,
+    status: "waiting_analyst",
+    statusLabel: "Aguardando analista",
+    statusTone: "warning",
+    createdAt: isoNow,
+    updatedAt: isoNow,
+    openedAt: `Hoje, ${timeLabel}`,
+    updatedAtLabel: "agora",
+    slaDueLabel: draft.slaNote,
+    isOverdue: false,
+    lastEvent: "Chamado criado pelo Nexo Assist",
+    lastEventTime: timeLabel,
+    updates: [
+      {
+        id: `upd-${numericSuffix}-1`,
+        author: "agent",
+        message: "Chamado aberto após confirmação do funcionário.",
+        createdAt: isoNow,
+      },
+    ],
+  };
+
+  targetStore.push(newTicket);
+
+  return enrichTicket(newTicket, now);
 }

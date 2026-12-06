@@ -1,0 +1,105 @@
+import { z } from "zod";
+
+export const TICKET_TYPES = ["INC", "REQ"] as const;
+
+export const TICKET_CATEGORIES = [
+  "Acesso",
+  "Rede e VPN",
+  "Hardware",
+  "Software",
+  "E-mail",
+  "Outros",
+] as const;
+
+export const TICKET_PRIORITIES = ["critical", "high", "medium", "low"] as const;
+
+export const TICKET_AFFECTED_SCOPES = [
+  "self",
+  "team",
+  "company",
+  "unknown",
+] as const;
+
+export const TICKET_CREATION_AFFECTED_SCOPES = [
+  "self",
+  "team",
+  "company",
+] as const;
+
+export const TICKET_STATUSES = [
+  "waiting_analyst",
+  "in_progress",
+  "approved",
+  "resolved",
+] as const;
+
+export const TICKET_TONES = ["warning", "primary", "success", "neutral"] as const;
+
+export const TICKET_STATUS_SCOPES = ["open", "resolved", "all"] as const;
+
+export const ticketTypeSchema = z.enum(TICKET_TYPES);
+export const ticketCategorySchema = z.enum(TICKET_CATEGORIES);
+export const ticketPrioritySchema = z.enum(TICKET_PRIORITIES);
+export const ticketAffectedScopeSchema = z.enum(TICKET_AFFECTED_SCOPES);
+export const ticketCreationAffectedScopeSchema = z.enum(
+  TICKET_CREATION_AFFECTED_SCOPES,
+);
+export const ticketStatusSchema = z.enum(TICKET_STATUSES);
+export const ticketToneSchema = z.enum(TICKET_TONES);
+export const ticketStatusScopeSchema = z.enum(TICKET_STATUS_SCOPES);
+
+export const ticketUpdateSchema = z.object({
+  id: z.string(),
+  author: z.enum(["employee", "agent", "analyst", "system"]),
+  message: z.string(),
+  createdAt: z.string(),
+});
+
+export const employeeTicketSchema = z.object({
+  code: z.string(),
+  type: ticketTypeSchema,
+  typeLabel: z.string(),
+  title: z.string(),
+  description: z.string(),
+  category: ticketCategorySchema,
+  priority: ticketPrioritySchema,
+  priorityLabel: z.string(),
+  affected: ticketAffectedScopeSchema,
+  affectedLabel: z.string(),
+  status: ticketStatusSchema,
+  statusLabel: z.string(),
+  statusTone: ticketToneSchema,
+  isOpen: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  resolvedAt: z.string().nullable(),
+  openedAt: z.string(),
+  updatedAtLabel: z.string(),
+  resolvedAtLabel: z.string().nullable(),
+  slaLabel: z.string(),
+  slaDueLabel: z.string().nullable(),
+  slaBusinessHoursOnly: z.boolean(),
+  isOverdue: z.boolean(),
+  canReopen: z.boolean(),
+  daysSinceResolved: z.number().int().nonnegative().nullable(),
+  lastEvent: z.string(),
+  lastEventTime: z.string(),
+  updates: z.array(ticketUpdateSchema),
+});
+
+export const ticketDraftSchema = z.object({
+  draftCode: z.string(),
+  type: ticketTypeSchema,
+  typeLabel: z.string(),
+  title: z.string(),
+  description: z.string(),
+  category: ticketCategorySchema,
+  priority: ticketPrioritySchema,
+  priorityLabel: z.string(),
+  affected: ticketCreationAffectedScopeSchema,
+  affectedLabel: z.string(),
+  slaLabel: z.string(),
+  slaNote: z.string(),
+  slaBusinessHoursOnly: z.boolean(),
+  priorityReason: z.string(),
+});
