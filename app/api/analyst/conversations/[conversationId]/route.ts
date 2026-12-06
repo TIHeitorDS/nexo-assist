@@ -71,40 +71,51 @@ export async function POST(
     );
   }
 
-  if (parsed.data.action === "assume") {
-    const [conversation, tickets] = await Promise.all([
-      assumeConversation({ employeeId, analyst }),
-      listAllTickets(),
-    ]);
-    return NextResponse.json({ conversation, tickets });
+  try {
+    if (parsed.data.action === "assume") {
+      const [conversation, tickets] = await Promise.all([
+        assumeConversation({ employeeId, analyst }),
+        listAllTickets(),
+      ]);
+      return NextResponse.json({ conversation, tickets });
+    }
+
+    if (parsed.data.action === "return_to_agent") {
+      const [conversation, tickets] = await Promise.all([
+        returnConversationToAgent({ employeeId, analyst }),
+        listAllTickets(),
+      ]);
+      return NextResponse.json({ conversation, tickets });
+    }
+
+    if (parsed.data.action === "finish") {
+      const [conversation, tickets] = await Promise.all([
+        finishConversation({ employeeId, analyst }),
+        listAllTickets(),
+      ]);
+      return NextResponse.json({ conversation, tickets });
+    }
+
+    const sent = await sendAnalystMessage({
+      employeeId,
+      analyst,
+      text: parsed.data.text,
+    });
+
+    if (!sent.ok) {
+      return NextResponse.json({ error: sent.error }, { status: 409 });
+    }
+
+    const tickets = await listAllTickets();
+    return NextResponse.json({ conversation: sent.conversation, tickets });
+  } catch (error) {
+    console.error(
+      "[api/analyst/conversations/[conversationId] POST] Erro na ação:",
+      error,
+    );
+    return NextResponse.json(
+      { error: "Não foi possível concluir a ação na conversa. Tente novamente." },
+      { status: 500 },
+    );
   }
-
-  if (parsed.data.action === "return_to_agent") {
-    const [conversation, tickets] = await Promise.all([
-      returnConversationToAgent({ employeeId, analyst }),
-      listAllTickets(),
-    ]);
-    return NextResponse.json({ conversation, tickets });
-  }
-
-  if (parsed.data.action === "finish") {
-    const [conversation, tickets] = await Promise.all([
-      finishConversation({ employeeId, analyst }),
-      listAllTickets(),
-    ]);
-    return NextResponse.json({ conversation, tickets });
-  }
-
-  const sent = await sendAnalystMessage({
-    employeeId,
-    analyst,
-    text: parsed.data.text,
-  });
-
-  if (!sent.ok) {
-    return NextResponse.json({ error: sent.error }, { status: 409 });
-  }
-
-  const tickets = await listAllTickets();
-  return NextResponse.json({ conversation: sent.conversation, tickets });
 }

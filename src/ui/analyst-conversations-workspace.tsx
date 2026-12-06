@@ -8,7 +8,9 @@ import type {
   ServiceTicket,
 } from "@/src/types/definitions";
 import AnalystChatList from "@/src/ui/analyst-chat-list";
-import AnalystConversationPane from "@/src/ui/analyst-conversation-pane";
+import AnalystConversationPane, {
+  type AnalystPendingAction,
+} from "@/src/ui/analyst-conversation-pane";
 import AnalystTicketHistoryDrawer from "@/src/ui/analyst-ticket-history-drawer";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -30,6 +32,21 @@ interface AnalystActionApiResponse {
   tickets: ServiceTicket[];
 }
 
+async function readApiErrorMessage(
+  res: Response,
+  fallback: string,
+): Promise<string> {
+  try {
+    const payload = (await res.json()) as { error?: unknown };
+    if (typeof payload?.error === "string" && payload.error.trim()) {
+      return payload.error.trim();
+    }
+  } catch {
+    // Ignore non-JSON error bodies.
+  }
+  return fallback;
+}
+
 export default function AnalystConversationsWorkspace({
   analyst,
   employees,
@@ -48,9 +65,14 @@ export default function AnalystConversationsWorkspace({
   const [searchQuery, setSearchQuery] = useState("");
   const [isAvailable, setIsAvailable] = useState(analyst.available);
   const [isTicketDrawerOpen, setIsTicketDrawerOpen] = useState(true);
-  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [pendingAction, setPendingAction] =
+    useState<AnalystPendingAction>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [focusedTicketByConversation, setFocusedTicketByConversation] =
     useState<Record<string, string>>({});
+
+  const isSubmittingAction = pendingAction !== null;
 
   const employeesById = useMemo(
     () =>
@@ -59,23 +81,37 @@ export default function AnalystConversationsWorkspace({
   );
 
   const refreshFromServer = useCallback(async () => {
-    const res = await fetch("/api/analyst/conversations", {
-      cache: "no-store",
-    });
+    try {
+      const res = await fetch("/api/analyst/conversations", {
+        cache: "no-store",
+      });
 
-    if (res.status === 401) {
-      router.replace("/");
-      return;
-    }
+      if (res.status === 401) {
+        router.replace("/");
+        return;
+      }
 
-    if (!res.ok) return;
+      if (!res.ok) {
+        const message = await readApiErrorMessage(
+          res,
+          "Não foi possível sincronizar as conversas.",
+        );
+        setSyncError(message);
+        return;
+      }
 
-    const payload = (await res.json()) as AnalystConversationsApiResponse;
-    if (Array.isArray(payload.conversations)) {
-      setConversations(payload.conversations);
-    }
-    if (Array.isArray(payload.tickets)) {
-      setTickets(payload.tickets);
+      const payload = (await res.json()) as AnalystConversationsApiResponse;
+      if (Array.isArray(payload.conversations)) {
+        setConversations(payload.conversations);
+      }
+      if (Array.isArray(payload.tickets)) {
+        setTickets(payload.tickets);
+      }
+      setSyncError(null);
+    } catch {
+      setSyncError(
+        "Sem conexão para sincronizar as conversas automaticamente.",
+      );
     }
   }, [router]);
 
@@ -168,6 +204,7 @@ export default function AnalystConversationsWorkspace({
 
   function handleSelectConversation(conversationId: string) {
     setSelectedConversationId(conversationId);
+    setActionError(null);
     setConversations((current) =>
       current.map((conversation) =>
         conversation.id === conversationId && conversation.unreadCount > 0
@@ -184,9 +221,10 @@ export default function AnalystConversationsWorkspace({
       | { action: "return_to_agent" }
       | { action: "finish" }
       | { action: "send_message"; text: string },
-  ) {
-    if (isSubmittingAction) return;
-    setIsSubmittingAction(true);
+  ): Promise<boolean> {
+    if (isSubmittingAction) return false;
+    setPendingAction(payload.action);
+    setActionError(null);
 
     try {
       const res = await fetch(
@@ -200,10 +238,17 @@ export default function AnalystConversationsWorkspace({
 
       if (res.status === 401) {
         router.replace("/");
-        return;
+        return false;
       }
 
-      if (!res.ok) return;
+      if (!res.ok) {
+        const message = await readApiErrorMessage(
+          res,
+          "Não foi possível concluir a ação na conversa. Tente novamente.",
+        );
+        setActionError(message);
+        return false;
+      }
 
       const data = (await res.json()) as AnalystActionApiResponse;
       if (data.conversation) {
@@ -216,8 +261,15 @@ export default function AnalystConversationsWorkspace({
       if (Array.isArray(data.tickets)) {
         setTickets(data.tickets);
       }
+      setSyncError(null);
+      return true;
+    } catch {
+      setActionError(
+        "Sem conexão com o servidor. Verifique sua rede e tente novamente.",
+      );
+      return false;
     } finally {
-      setIsSubmittingAction(false);
+      setPendingAction(null);
     }
   }
 
@@ -233,8 +285,11 @@ export default function AnalystConversationsWorkspace({
     void runConversationAction(conversationId, { action: "finish" });
   }
 
-  function handleSendMessage(conversationId: string, text: string) {
-    void runConversationAction(conversationId, {
+  function handleSendMessage(
+    conversationId: string,
+    text: string,
+  ): Promise<boolean> {
+    return runConversationAction(conversationId, {
       action: "send_message",
       text,
     });
@@ -278,7 +333,11 @@ export default function AnalystConversationsWorkspace({
         conversation={activeConversation}
         employee={activeEmployee}
         isTicketDrawerOpen={isTicketDrawerOpen}
-        isSubmittingAction={isSubmittingAction}
+        pendingAction={pendingAction}
+        actionError={actionError}
+        syncError={syncError}
+        onDismissActionError={() => setActionError(null)}
+        onRetrySync={() => void refreshFromServer()}
         onOpenTicketDrawer={() => setIsTicketDrawerOpen(true)}
         onAssumeConversation={handleAssumeConversation}
         onReturnToAgent={handleReturnToAgent}

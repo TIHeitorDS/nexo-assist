@@ -10,10 +10,21 @@ export async function GET() {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
-  const [conversations, tickets] = await Promise.all([
-    listAnalystConversations(),
-    listAllTickets(),
-  ]);
+  try {
+    const [conversations, tickets] = await Promise.all([
+      listAnalystConversations(),
+      listAllTickets(),
+    ]);
 
-  return NextResponse.json({ conversations, tickets });
+    return NextResponse.json({ conversations, tickets });
+  } catch (error) {
+    console.error(
+      "[api/analyst/conversations GET] Erro ao listar conversas:",
+      error,
+    );
+    return NextResponse.json(
+      { error: "Não foi possível carregar as conversas no momento." },
+      { status: 500 },
+    );
+  }
 }

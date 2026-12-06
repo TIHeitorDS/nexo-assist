@@ -12,6 +12,7 @@ import type {
   HandoffReason,
 } from "@/src/types/definitions";
 import {
+  AlertCircle,
   ArrowRightLeft,
   Bot,
   CheckCheck,
@@ -20,13 +21,23 @@ import {
   FileText,
   Hand,
   Headset,
+  Loader2,
   PanelRightOpen,
+  RotateCw,
   Search,
   SendHorizontal,
+  X,
 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { Streamdown } from "streamdown";
 import type { StickToBottomContext } from "use-stick-to-bottom";
+
+export type AnalystPendingAction =
+  | "assume"
+  | "return_to_agent"
+  | "finish"
+  | "send_message"
+  | null;
 
 const HANDOFF_REASON_LABELS: Record<HandoffReason, string> = {
   employee_requested: "Solicitação do funcionário",
@@ -39,19 +50,27 @@ interface AnalystConversationPaneProps {
   conversation: AnalystConversation;
   employee: Employee;
   isTicketDrawerOpen: boolean;
-  isSubmittingAction?: boolean;
+  pendingAction?: AnalystPendingAction;
+  actionError?: string | null;
+  syncError?: string | null;
+  onDismissActionError?: () => void;
+  onRetrySync?: () => void;
   onOpenTicketDrawer: () => void;
   onAssumeConversation: (conversationId: string) => void;
   onReturnToAgent: (conversationId: string) => void;
   onFinishConversation: (conversationId: string) => void;
-  onSendMessage: (conversationId: string, text: string) => void;
+  onSendMessage: (conversationId: string, text: string) => Promise<boolean>;
 }
 
 export default function AnalystConversationPane({
   conversation,
   employee,
   isTicketDrawerOpen,
-  isSubmittingAction = false,
+  pendingAction = null,
+  actionError = null,
+  syncError = null,
+  onDismissActionError,
+  onRetrySync,
   onOpenTicketDrawer,
   onAssumeConversation,
   onReturnToAgent,
@@ -62,6 +81,8 @@ export default function AnalystConversationPane({
   const [draft, setDraft] = useState("");
   const [showMessageSearch, setShowMessageSearch] = useState(false);
   const [messageQuery, setMessageQuery] = useState("");
+
+  const isSubmittingAction = pendingAction !== null;
 
   const normalizedMessageQuery = messageQuery.trim().toLowerCase();
   const visibleMessages = normalizedMessageQuery
@@ -79,13 +100,15 @@ export default function AnalystConversationPane({
     conversation.ticketCode,
   ].filter(Boolean);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = draft.trim();
-    if (!trimmed) return;
-    onSendMessage(conversation.id, trimmed);
-    setDraft("");
-    void scrollContextRef.current?.scrollToBottom();
+    if (!trimmed || isSubmittingAction) return;
+    const sent = await onSendMessage(conversation.id, trimmed);
+    if (sent) {
+      setDraft("");
+      void scrollContextRef.current?.scrollToBottom();
+    }
   }
 
   return (
@@ -118,8 +141,19 @@ export default function AnalystConversationPane({
               onClick={() => onReturnToAgent(conversation.id)}
               className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-ink/12 bg-paper pr-3 pl-2.5 text-[13.5px] font-medium text-ink-2 transition-colors hover:bg-desk disabled:cursor-not-allowed disabled:opacity-55"
             >
-              <Bot aria-hidden="true" className="size-3.5 shrink-0" />
-              <span>Devolver ao agent</span>
+              {pendingAction === "return_to_agent" ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 animate-spin"
+                />
+              ) : (
+                <Bot aria-hidden="true" className="size-3.5 shrink-0" />
+              )}
+              <span>
+                {pendingAction === "return_to_agent"
+                  ? "Devolvendo…"
+                  : "Devolver ao agent"}
+              </span>
             </button>
 
             <button
@@ -128,11 +162,22 @@ export default function AnalystConversationPane({
               onClick={() => onFinishConversation(conversation.id)}
               className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-danger-soft pr-3 pl-2.5 text-[13.5px] font-semibold text-danger-text transition-colors hover:bg-danger/14 disabled:cursor-not-allowed disabled:opacity-55"
             >
-              <CircleCheckBig
-                aria-hidden="true"
-                className="size-3.5 shrink-0"
-              />
-              <span>Encerrar atendimento</span>
+              {pendingAction === "finish" ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 animate-spin"
+                />
+              ) : (
+                <CircleCheckBig
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+              )}
+              <span>
+                {pendingAction === "finish"
+                  ? "Encerrando…"
+                  : "Encerrar atendimento"}
+              </span>
             </button>
           </div>
         ) : (
@@ -193,6 +238,46 @@ export default function AnalystConversationPane({
           </button>
         </div>
       </header>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2.5 border-b border-danger/20 bg-danger-soft px-5 py-2 text-[13px] text-danger-text"
+        >
+          <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+          <p className="min-w-0 flex-1 leading-snug">{actionError}</p>
+          {onDismissActionError && (
+            <button
+              type="button"
+              onClick={onDismissActionError}
+              aria-label="Fechar aviso de erro"
+              className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-danger-text/80 transition-colors hover:bg-danger/10 hover:text-danger-text"
+            >
+              <X aria-hidden="true" className="size-3.75" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {!actionError && syncError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2.5 border-b border-warning/25 bg-warning-soft/85 px-5 py-2 text-[13px] text-warning-text"
+        >
+          <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+          <p className="min-w-0 flex-1 leading-snug">{syncError}</p>
+          {onRetrySync && (
+            <button
+              type="button"
+              onClick={onRetrySync}
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.25 rounded-lg border border-warning/30 bg-paper px-2.5 text-[12px] font-semibold text-warning-text transition-colors hover:bg-warning/10"
+            >
+              <RotateCw aria-hidden="true" className="size-3" />
+              <span>Atualizar</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {showMessageSearch && (
         <div className="flex shrink-0 items-center gap-2 border-b border-rule bg-paper/95 px-5 py-2">
@@ -376,10 +461,21 @@ export default function AnalystConversationPane({
             <button
               type="submit"
               disabled={!draft.trim() || isSubmittingAction}
-              aria-label="Enviar mensagem"
+              aria-label={
+                pendingAction === "send_message"
+                  ? "Enviando mensagem"
+                  : "Enviar mensagem"
+              }
               className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <SendHorizontal aria-hidden="true" className="size-4.5" />
+              {pendingAction === "send_message" ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="size-4.5 animate-spin"
+                />
+              ) : (
+                <SendHorizontal aria-hidden="true" className="size-4.5" />
+              )}
             </button>
           </form>
         ) : (
@@ -427,8 +523,19 @@ export default function AnalystConversationPane({
                   onClick={() => onReturnToAgent(conversation.id)}
                   className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg border border-ink/12 bg-paper pr-3.5 pl-3 text-[13.5px] font-medium text-ink-2 shadow-[0_1px_2px_rgb(27_36_49/0.05)] transition-colors hover:bg-desk disabled:cursor-not-allowed disabled:opacity-55"
                 >
-                  <Bot aria-hidden="true" className="size-3.75 shrink-0" />
-                  <span>Devolver ao agent</span>
+                  {pendingAction === "return_to_agent" ? (
+                    <Loader2
+                      aria-hidden="true"
+                      className="size-3.75 shrink-0 animate-spin"
+                    />
+                  ) : (
+                    <Bot aria-hidden="true" className="size-3.75 shrink-0" />
+                  )}
+                  <span>
+                    {pendingAction === "return_to_agent"
+                      ? "Devolvendo…"
+                      : "Devolver ao agent"}
+                  </span>
                 </button>
               )}
 
@@ -438,8 +545,19 @@ export default function AnalystConversationPane({
                 onClick={() => onAssumeConversation(conversation.id)}
                 className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg bg-cta pr-4 pl-3.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-55"
               >
-                <Headset aria-hidden="true" className="size-4 shrink-0" />
-                <span>Assumir atendimento</span>
+                {pendingAction === "assume" ? (
+                  <Loader2
+                    aria-hidden="true"
+                    className="size-4 shrink-0 animate-spin"
+                  />
+                ) : (
+                  <Headset aria-hidden="true" className="size-4 shrink-0" />
+                )}
+                <span>
+                  {pendingAction === "assume"
+                    ? "Assumindo…"
+                    : "Assumir atendimento"}
+                </span>
               </button>
             </div>
 
