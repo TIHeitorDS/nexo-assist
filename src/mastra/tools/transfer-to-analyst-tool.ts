@@ -1,23 +1,29 @@
-import { createTool } from "@mastra/core/tools";
-import { z } from "zod";
 import {
   findAnalystById,
   getAvailableAnalyst,
-} from "../../../data/employees-data";
+} from "@/data/employees-data";
 import {
   getConversationState,
   isAgentPaused,
   markConversationWaitingAnalyst,
-} from "../../../lib/conversations-service";
+} from "@/lib/conversations-service";
+import {
+  executeWithLegacyResilience,
+  isLegacyTicketServiceUnavailableError,
+} from "@/lib/legacy-ticket-gateway";
 import {
   HANDOFF_REASON_LABELS,
   transferEmployeeTicket,
-} from "../../../lib/tickets-service";
+} from "@/lib/tickets-service";
+import type { TransferHandoffData } from "@/types/definitions";
+import { createTool } from "@mastra/core/tools";
+import { z } from "zod";
 import { authenticatedEmployeeContextSchema } from "../request-context";
 import {
   employeeTicketSchema,
   handoffReasonSchema,
   handoffRecordSchema,
+  legacyResilienceSchema,
 } from "./ticket-schemas";
 
 export const transferToAnalystTool = createTool({
@@ -77,6 +83,8 @@ export const transferToAnalystTool = createTool({
     message: z.string(),
     handoff: handoffRecordSchema.nullable(),
     ticket: employeeTicketSchema.nullable(),
+    serviceUnavailable: z.boolean().optional(),
+    resilience: legacyResilienceSchema.optional(),
   }),
   mcp: {
     annotations: {
@@ -138,53 +146,153 @@ export const transferToAnalystTool = createTool({
       };
     }
 
-    const transferResult = await transferEmployeeTicket({
-      employeeId,
-      reason: input.reason,
-      summary: input.summary,
-      ticketCode: input.ticketCode,
-      agentConfidence: input.agentConfidence,
-      preferredAnalystId: input.preferredAnalystId,
-    });
+    const startedAt = Date.now();
+    let handoff: TransferHandoffData;
+    let ticket = null;
+    let serviceUnavailable = false;
+    let resilience: {
+      attempts: number;
+      recoveredFromOutage: boolean;
+      totalLatencyMs: number;
+    };
 
-    if (!transferResult.ok) {
-      context?.observe?.log?.("warn", "ticket_transfer_rejected", {
+    try {
+      const response = await executeWithLegacyResilience(
+        "transfer-to-analyst",
+        () =>
+          transferEmployeeTicket({
+            employeeId,
+            reason: input.reason,
+            summary: input.summary,
+            ticketCode: input.ticketCode,
+            agentConfidence: input.agentConfidence,
+            preferredAnalystId: input.preferredAnalystId,
+          }),
+      );
+
+      resilience = response.resilience;
+      const transferResult = response.data;
+
+      if (resilience.recoveredFromOutage) {
+        context?.observe?.log?.("warn", "legacy_ticket_service_recovered", {
+          employeeId,
+          operation: "transfer-to-analyst",
+          attempts: resilience.attempts,
+          totalLatencyMs: resilience.totalLatencyMs,
+        });
+      }
+
+      if (!transferResult.ok) {
+        context?.observe?.log?.("warn", "ticket_transfer_rejected", {
+          employeeId,
+          ticketCode: input.ticketCode ?? null,
+          errorCode: transferResult.errorCode,
+        });
+
+        return {
+          outcome: transferResult.errorCode,
+          conversationMode: currentState.mode,
+          message: transferResult.message,
+          handoff: null,
+          ticket: null,
+          serviceUnavailable: false,
+          resilience,
+        };
+      }
+
+      handoff = transferResult.handoff;
+      ticket = transferResult.ticket;
+    } catch (error) {
+      if (!isLegacyTicketServiceUnavailableError(error)) {
+        throw error;
+      }
+
+      serviceUnavailable = true;
+      resilience = {
+        attempts: error.attempts,
+        recoveredFromOutage: false,
+        totalLatencyMs: Date.now() - startedAt,
+      };
+
+      context?.observe?.log?.("warn", "legacy_ticket_service_unavailable", {
         employeeId,
-        ticketCode: input.ticketCode ?? null,
-        errorCode: transferResult.errorCode,
+        operation: error.operation,
+        attempts: error.attempts,
       });
 
-      return {
-        outcome: transferResult.errorCode,
-        conversationMode: currentState.mode,
-        message: transferResult.message,
-        handoff: null,
-        ticket: null,
+      // Nunca bloquear a transferência humana por falha do sistema legado de chamados.
+      const analystProfile = getAvailableAnalyst(input.preferredAnalystId);
+      const now = new Date();
+      const isCritical = input.reason === "critical_incident";
+      const slaHours = isCritical ? 1 : 2;
+      const timeLabel = new Intl.DateTimeFormat("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "America/Sao_Paulo",
+      }).format(now);
+      const deadlineLabel = new Intl.DateTimeFormat("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "America/Sao_Paulo",
+      }).format(new Date(now.getTime() + slaHours * 60 * 60 * 1000));
+
+      handoff = {
+        reason: input.reason,
+        reasonLabel: HANDOFF_REASON_LABELS[input.reason],
+        summary: input.summary.trim(),
+        agentConfidence:
+          typeof input.agentConfidence === "number" &&
+          Number.isFinite(input.agentConfidence)
+            ? Math.round(Math.min(1, Math.max(0, input.agentConfidence)) * 100) /
+              100
+            : null,
+        ticketCode: null,
+        analyst: {
+          id: analystProfile.id,
+          name: analystProfile.name,
+          email: analystProfile.email,
+          initials: analystProfile.initials,
+          team: analystProfile.team,
+        },
+        expectedResponseLabel: isCritical
+          ? "em até 1 hora (plantão 24h)"
+          : "em até 2 horas úteis",
+        slaDeadlineLabel: `até ${deadlineLabel}`,
+        transferredAt: now.toISOString(),
+        transferredAtLabel: `Hoje, ${timeLabel}`,
       };
     }
 
     const updatedState = await markConversationWaitingAnalyst({
       employeeId,
-      handoff: transferResult.handoff,
+      handoff,
     });
 
     context?.observe?.log?.("info", "conversation_transferred_to_analyst", {
       employeeId,
-      reason: transferResult.handoff.reason,
-      ticketCode: transferResult.handoff.ticketCode,
-      analystId: transferResult.handoff.analyst.id,
-      analystName: transferResult.handoff.analyst.name,
-      analystTeam: transferResult.handoff.analyst.team,
-      agentConfidence: transferResult.handoff.agentConfidence,
+      reason: handoff.reason,
+      ticketCode: handoff.ticketCode,
+      analystId: handoff.analyst.id,
+      analystName: handoff.analyst.name,
+      analystTeam: handoff.analyst.team,
+      agentConfidence: handoff.agentConfidence,
       conversationMode: updatedState.mode,
+      serviceUnavailable,
+      attempts: resilience.attempts,
     });
 
     return {
       outcome: "transferred" as const,
       conversationMode: updatedState.mode,
-      message: `Conversa transferida para ${transferResult.handoff.analyst.name} (${transferResult.handoff.analyst.team}). O Nexo Assist foi pausado até o analista assumir ou devolver o atendimento.`,
-      handoff: transferResult.handoff,
-      ticket: transferResult.ticket,
+      message: serviceUnavailable
+        ? `Conversa transferida para ${handoff.analyst.name} (${handoff.analyst.team}). O sistema legado de chamados estava instável, mas o atendimento já está na fila do analista com o Nexo Assist pausado.`
+        : `Conversa transferida para ${handoff.analyst.name} (${handoff.analyst.team}). O Nexo Assist foi pausado até o analista assumir ou devolver o atendimento.`,
+      handoff,
+      ticket,
+      serviceUnavailable,
+      resilience,
     };
   },
 });

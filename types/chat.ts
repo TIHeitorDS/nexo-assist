@@ -1,3 +1,4 @@
+import type { LegacyResilienceMetadata } from "@/lib/legacy-ticket-gateway";
 import type {
   CreateTicketDraftInput,
   EnrichedEmployeeTicket,
@@ -22,14 +23,19 @@ export type TicketDisplayMode = "none" | "detail" | "selector";
 
 export interface EmployeeTicketsToolOutput extends GetEmployeeTicketsResult {
   display?: TicketDisplayMode;
+  serviceUnavailable?: boolean;
+  errorMessage?: string | null;
+  resilience?: LegacyResilienceMetadata;
 }
 
 export interface CreateTicketToolOutput {
-  outcome: "created" | "edit_requested" | "cancelled";
+  outcome: "created" | "edit_requested" | "cancelled" | "service_unavailable";
   message: string;
   ticket: EnrichedEmployeeTicket | null;
   draft: TicketDraftData;
   editNotes: string | null;
+  serviceUnavailable?: boolean;
+  resilience?: LegacyResilienceMetadata;
 }
 
 export interface CreateTicketSuspendPayload {
@@ -45,11 +51,14 @@ export interface UpdateTicketToolOutput {
     | "cancelled"
     | "not_found"
     | "reopen_window_expired"
-    | "requires_reopen";
+    | "requires_reopen"
+    | "service_unavailable";
   message: string;
   ticket: EnrichedEmployeeTicket | null;
   updateDraft: TicketUpdateDraftData | null;
   editNotes: string | null;
+  serviceUnavailable?: boolean;
+  resilience?: LegacyResilienceMetadata;
 }
 
 export interface UpdateTicketSuspendPayload {
@@ -63,6 +72,8 @@ export interface TransferToAnalystToolOutput {
   message: string;
   handoff: TransferHandoffData | null;
   ticket: EnrichedEmployeeTicket | null;
+  serviceUnavailable?: boolean;
+  resilience?: LegacyResilienceMetadata;
 }
 
 export interface NexoMessageMetadata {

@@ -1,12 +1,17 @@
-import { createTool } from "@mastra/core/tools";
-import { z } from "zod";
+import {
+  executeWithLegacyResilience,
+  isLegacyTicketServiceUnavailableError,
+} from "@/lib/legacy-ticket-gateway";
 import {
   buildTicketDraft,
   createEmployeeTicket,
-} from "../../../lib/tickets-service";
+} from "@/lib/tickets-service";
+import { createTool } from "@mastra/core/tools";
+import { z } from "zod";
 import { authenticatedEmployeeContextSchema } from "../request-context";
 import {
   employeeTicketSchema,
+  legacyResilienceSchema,
   ticketCategorySchema,
   ticketCreationAffectedScopeSchema,
   ticketDraftResumeSchema,
@@ -74,11 +79,18 @@ export const createTicketTool = createTool({
   suspendSchema: createTicketSuspendSchema,
   resumeSchema: ticketDraftResumeSchema,
   outputSchema: z.object({
-    outcome: z.enum(["created", "edit_requested", "cancelled"]),
+    outcome: z.enum([
+      "created",
+      "edit_requested",
+      "cancelled",
+      "service_unavailable",
+    ]),
     message: z.string(),
     ticket: employeeTicketSchema.nullable(),
     draft: ticketDraftSchema,
     editNotes: z.string().nullable(),
+    serviceUnavailable: z.boolean().optional(),
+    resilience: legacyResilienceSchema.optional(),
   }),
   mcp: {
     annotations: {
@@ -167,27 +179,71 @@ export const createTicketTool = createTool({
       };
     }
 
-    const ticket = await createEmployeeTicket({
-      employeeId,
-      ...input,
-    });
+    const startedAt = Date.now();
+    try {
+      const { data: ticket, resilience } = await executeWithLegacyResilience(
+        "create-ticket",
+        () =>
+          createEmployeeTicket({
+            employeeId,
+            ...input,
+          }),
+      );
 
-    context?.observe?.log?.("info", "ticket_created", {
-      employeeId,
-      ticketCode: ticket.code,
-      type: ticket.type,
-      category: ticket.category,
-      priority: ticket.priority,
-      affected: ticket.affected,
-      slaLabel: ticket.slaLabel,
-    });
+      if (resilience.recoveredFromOutage) {
+        context?.observe?.log?.("warn", "legacy_ticket_service_recovered", {
+          employeeId,
+          operation: "create-ticket",
+          attempts: resilience.attempts,
+          totalLatencyMs: resilience.totalLatencyMs,
+        });
+      }
 
-    return {
-      outcome: "created" as const,
-      message: `Chamado ${ticket.code} criado com sucesso.`,
-      ticket,
-      draft,
-      editNotes: null,
-    };
+      context?.observe?.log?.("info", "ticket_created", {
+        employeeId,
+        ticketCode: ticket.code,
+        type: ticket.type,
+        category: ticket.category,
+        priority: ticket.priority,
+        affected: ticket.affected,
+        slaLabel: ticket.slaLabel,
+        attempts: resilience.attempts,
+      });
+
+      return {
+        outcome: "created" as const,
+        message: `Chamado ${ticket.code} criado com sucesso.`,
+        ticket,
+        draft,
+        editNotes: null,
+        serviceUnavailable: false,
+        resilience,
+      };
+    } catch (error) {
+      if (!isLegacyTicketServiceUnavailableError(error)) {
+        throw error;
+      }
+
+      context?.observe?.log?.("warn", "legacy_ticket_service_unavailable", {
+        employeeId,
+        operation: error.operation,
+        attempts: error.attempts,
+      });
+
+      return {
+        outcome: "service_unavailable" as const,
+        message:
+          "O sistema legado de chamados está temporariamente indisponível após 3 tentativas. Os dados do rascunho foram preservados na conversa para tentar novamente em instantes ou encaminhar para um analista.",
+        ticket: null,
+        draft,
+        editNotes: null,
+        serviceUnavailable: true,
+        resilience: {
+          attempts: error.attempts,
+          recoveredFromOutage: false,
+          totalLatencyMs: Date.now() - startedAt,
+        },
+      };
+    }
   },
 });

@@ -183,6 +183,22 @@ export function extractDecisionFromMastraParts(
   return latest;
 }
 
+function formatResilienceNote(resilience?: {
+  attempts: number;
+  recoveredFromOutage: boolean;
+}): string | undefined {
+  if (!resilience?.recoveredFromOutage) return undefined;
+  return `Sistema de chamados oscilou · recuperado automaticamente na tentativa ${resilience.attempts}`;
+}
+
+function appendDetail(
+  base: string | undefined,
+  extra: string | undefined,
+): string | undefined {
+  if (base && extra) return `${base} · ${extra}`;
+  return base ?? extra;
+}
+
 function toTraceItem(
   key: string,
   part: NexoUIMessagePart,
@@ -214,6 +230,18 @@ function toTraceItem(
   if (part.type === "tool-getEmployeeTicketsTool") {
     const code = part.input?.ticketCode?.trim().toUpperCase();
     if (part.state === "output-available") {
+      if (part.output.serviceUnavailable) {
+        return {
+          key,
+          title: "Chamados do funcionário",
+          summary: "Sistema de chamados temporariamente indisponível",
+          detail:
+            part.output.errorMessage ??
+            `Indisponível após ${part.output.resilience?.attempts ?? 3} tentativas`,
+          tone: "error",
+        };
+      }
+
       const target = part.output.filters.ticketCode ?? code;
       const ticket = part.output.tickets[0];
       const summary = target
@@ -221,14 +249,18 @@ function toTraceItem(
           ? `Consultou ${ticket.code} · ${ticket.statusLabel}${ticket.isOverdue ? " (prazo vencido)" : ""}`
           : `Chamado ${target} não encontrado na conta do funcionário`
         : `Encontrou ${part.output.returnedCount} chamado(s) (${part.output.summary.openCount} aberto(s)${part.output.summary.overdueCount > 0 ? `, ${part.output.summary.overdueCount} vencido(s)` : ""})`;
+      const baseDetail =
+        part.input?.purpose === "background_check"
+          ? "Checagem preventiva de duplicidade e reabertura (7 dias)"
+          : "Consulta restrita ao funcionário autenticado";
       return {
         key,
         title: "Chamados do funcionário",
         summary,
-        detail:
-          part.input?.purpose === "background_check"
-            ? "Checagem preventiva de duplicidade e reabertura (7 dias)"
-            : "Consulta restrita ao funcionário autenticado",
+        detail: appendDetail(
+          baseDetail,
+          formatResilienceNote(part.output.resilience),
+        ),
         tone: "done",
       };
     }
@@ -248,6 +280,15 @@ function toTraceItem(
       ? (PRIORITY_LABELS[part.input.priority] ?? part.input.priority)
       : "";
     if (part.state === "output-available") {
+      if (part.output.outcome === "service_unavailable") {
+        return {
+          key,
+          title: "Abertura de chamado",
+          summary: "Sistema de chamados indisponível ao criar",
+          detail: part.output.message,
+          tone: "error",
+        };
+      }
       const summary =
         part.output.outcome === "created" && part.output.ticket
           ? `Abriu ${part.output.ticket.code} (${part.output.ticket.type} · ${part.output.ticket.category})`
@@ -256,7 +297,10 @@ function toTraceItem(
         key,
         title: "Abertura de chamado",
         summary,
-        detail: part.input?.priorityReason,
+        detail: appendDetail(
+          part.input?.priorityReason,
+          formatResilienceNote(part.output.resilience),
+        ),
         tone: "done",
       };
     }
@@ -288,8 +332,12 @@ function toTraceItem(
         key,
         title,
         summary: part.output.message,
-        detail: part.input?.priorityReason,
-        tone: "done",
+        detail: appendDetail(
+          part.input?.priorityReason,
+          formatResilienceNote(part.output.resilience),
+        ),
+        tone:
+          part.output.outcome === "service_unavailable" ? "error" : "done",
       };
     }
     return {
@@ -311,13 +359,16 @@ function toTraceItem(
   if (part.type === "tool-transferToAnalystTool") {
     if (part.state === "output-available") {
       const handoff = part.output.handoff;
+      const resilienceNote = part.output.serviceUnavailable
+        ? "Conversa encaminhada ao analista mesmo com instabilidade no sistema de chamados"
+        : formatResilienceNote(part.output.resilience);
       return {
         key,
         title: "Transferência para analista",
         summary: handoff
           ? `${handoff.analyst.name} (${handoff.analyst.team}) · ${handoff.reasonLabel}`
           : part.output.message,
-        detail: handoff?.summary,
+        detail: appendDetail(handoff?.summary, resilienceNote),
         tone: "done",
       };
     }

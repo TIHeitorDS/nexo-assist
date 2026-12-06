@@ -74,6 +74,15 @@ function toToolStepItems(
             : "consultando seus chamados…",
         });
       } else if (part.state === "output-available") {
+        if (part.output.serviceUnavailable) {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "error",
+            label: "sistema de chamados indisponível",
+          });
+          return;
+        }
+
         const ticketCode = part.output.filters.ticketCode ?? inputCode;
 
         items.push({
@@ -127,6 +136,12 @@ function toToolStepItems(
             key: `${messageId}-${index}`,
             tone: "done",
             label: "cancelou a abertura do chamado",
+          });
+        } else if (part.output.outcome === "service_unavailable") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "error",
+            label: "sistema de chamados indisponível",
           });
         } else {
           items.push({
@@ -237,6 +252,12 @@ function toToolStepItems(
             label: ticketCode
               ? `verificou o ${ticketCode}`
               : "verificou o chamado",
+          });
+        } else if (part.output.outcome === "service_unavailable") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "error",
+            label: "sistema de chamados indisponível",
           });
         } else {
           items.push({

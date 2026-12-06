@@ -1,9 +1,15 @@
+import { REOPEN_WINDOW_DAYS } from "@/data/service-desk-rules";
+import {
+  executeWithLegacyResilience,
+  isLegacyTicketServiceUnavailableError,
+} from "@/lib/legacy-ticket-gateway";
+import { getEmployeeTickets } from "@/lib/tickets-service";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
-import { getEmployeeTickets } from "../../../lib/tickets-service";
 import { authenticatedEmployeeContextSchema } from "../request-context";
 import {
   employeeTicketSchema,
+  legacyResilienceSchema,
   ticketCategorySchema,
   ticketStatusScopeSchema,
 } from "./ticket-schemas";
@@ -58,6 +64,9 @@ export const getEmployeeTicketsTool = createTool({
     returnedCount: z.number().int().nonnegative(),
     tickets: z.array(employeeTicketSchema),
     display: z.enum(["none", "detail", "selector"]),
+    serviceUnavailable: z.boolean().optional(),
+    errorMessage: z.string().nullable().optional(),
+    resilience: legacyResilienceSchema.optional(),
   }),
   mcp: {
     annotations: {
@@ -77,12 +86,77 @@ export const getEmployeeTicketsTool = createTool({
       );
     }
 
-    const result = await getEmployeeTickets({
-      employeeId,
-      ticketCode,
-      statusScope: statusScope ?? "all",
-      category,
-    });
+    const startedAt = Date.now();
+    let result: Awaited<ReturnType<typeof getEmployeeTickets>>;
+    let resilience: {
+      attempts: number;
+      recoveredFromOutage: boolean;
+      totalLatencyMs: number;
+    };
+
+    try {
+      const response = await executeWithLegacyResilience(
+        "get-employee-tickets",
+        () =>
+          getEmployeeTickets({
+            employeeId,
+            ticketCode,
+            statusScope: statusScope ?? "all",
+            category,
+          }),
+      );
+      result = response.data;
+      resilience = response.resilience;
+    } catch (error) {
+      if (!isLegacyTicketServiceUnavailableError(error)) {
+        throw error;
+      }
+
+      const failedResilience = {
+        attempts: error.attempts,
+        recoveredFromOutage: false,
+        totalLatencyMs: Date.now() - startedAt,
+      };
+
+      context?.observe?.log?.("warn", "legacy_ticket_service_unavailable", {
+        employeeId,
+        operation: error.operation,
+        attempts: error.attempts,
+      });
+
+      return {
+        filters: {
+          ticketCode: ticketCode?.trim().toUpperCase() || null,
+          statusScope: statusScope ?? "all",
+          category: category ?? null,
+        },
+        requestedCodeFound: null,
+        summary: {
+          totalForEmployee: 0,
+          openCount: 0,
+          resolvedCount: 0,
+          overdueCount: 0,
+          reopenableCount: 0,
+          reopenWindowDays: REOPEN_WINDOW_DAYS,
+        },
+        returnedCount: 0,
+        tickets: [],
+        display: "none" as const,
+        serviceUnavailable: true,
+        errorMessage:
+          "O sistema legado de chamados ficou temporariamente indisponível após 3 tentativas. Tente novamente em alguns segundos ou transfira para um analista se for urgente.",
+        resilience: failedResilience,
+      };
+    }
+
+    if (resilience.recoveredFromOutage) {
+      context?.observe?.log?.("warn", "legacy_ticket_service_recovered", {
+        employeeId,
+        operation: "get-employee-tickets",
+        attempts: resilience.attempts,
+        totalLatencyMs: resilience.totalLatencyMs,
+      });
+    }
 
     const effectivePurpose =
       purpose ?? (ticketCode ? "show_to_user" : "background_check");
@@ -111,11 +185,15 @@ export const getEmployeeTicketsTool = createTool({
       requestedCodeFound: result.requestedCodeFound,
       returnedCount: result.returnedCount,
       ticketCodes: result.tickets.map((ticket) => ticket.code),
+      attempts: resilience.attempts,
     });
 
     return {
       ...result,
       display,
+      serviceUnavailable: false,
+      errorMessage: null,
+      resilience,
     };
   },
 });

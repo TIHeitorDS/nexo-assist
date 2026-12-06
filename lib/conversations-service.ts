@@ -151,6 +151,7 @@ function buildStateFromLocal(
     expectedResponseLabel: record.expectedResponseLabel ?? null,
     handoffAt: record.handoffAt ?? null,
     assumedAt: record.assumedAt ?? null,
+    unreadCount: record.unreadCount,
     updatedAt: record.updatedAt,
   };
 }
@@ -172,6 +173,7 @@ function applyStateToLocal(
   record.expectedResponseLabel = state.expectedResponseLabel ?? undefined;
   record.handoffAt = state.handoffAt ?? undefined;
   record.assumedAt = state.assumedAt ?? undefined;
+  record.unreadCount = state.unreadCount;
   record.updatedAt = state.updatedAt;
 }
 
@@ -258,6 +260,12 @@ function parseStateFromThreadMetadata(
       typeof candidate.handoffAt === "string" ? candidate.handoffAt : null,
     assumedAt:
       typeof candidate.assumedAt === "string" ? candidate.assumedAt : null,
+    unreadCount:
+      typeof candidate.unreadCount === "number" &&
+      Number.isFinite(candidate.unreadCount) &&
+      candidate.unreadCount >= 0
+        ? Math.floor(candidate.unreadCount)
+        : 0,
     updatedAt:
       typeof candidate.updatedAt === "string"
         ? candidate.updatedAt
@@ -799,7 +807,7 @@ function toAnalystConversationView(
     lastMessageTime:
       lastMeta.time ||
       (latestTimestamp ? formatTimeLabel(latestTimestamp) : ""),
-    unreadCount: record.unreadCount,
+    unreadCount: state.unreadCount,
     tagDotTone,
     tagLabel,
     slaDeadlineLabel: state.slaDeadlineLabel ?? undefined,
@@ -989,6 +997,7 @@ export async function markConversationWaitingAnalyst(params: {
   handoff: TransferHandoffData;
 }): Promise<ConversationHandoffState> {
   const { employeeId, handoff } = params;
+  const currentState = await getConversationState(employeeId);
   const localRecord = getOrCreateLocalConversation(employeeId);
   const { threadId } = getEmployeeThreadScope(employeeId);
   const nowIso = handoff.transferredAt;
@@ -1008,11 +1017,11 @@ export async function markConversationWaitingAnalyst(params: {
     expectedResponseLabel: handoff.expectedResponseLabel,
     handoffAt: nowIso,
     assumedAt: null,
+    unreadCount: Math.max(1, currentState.unreadCount + 1),
     updatedAt: nowIso,
   };
 
   applyStateToLocal(localRecord, nextState);
-  localRecord.unreadCount = Math.max(1, localRecord.unreadCount + 1);
 
   const memory = await getAgentMemory();
   await persistThreadState(memory, employeeId, nextState);
@@ -1049,11 +1058,11 @@ export async function appendEmployeeMessageWhilePaused(params: {
 
   const nextState: ConversationHandoffState = {
     ...state,
+    unreadCount: state.unreadCount + 1,
     updatedAt: nowIso,
   };
 
   applyStateToLocal(localRecord, nextState);
-  localRecord.unreadCount += 1;
   localRecord.messages = [
     ...localRecord.messages,
     {
@@ -1194,6 +1203,7 @@ export async function assumeConversation(params: {
     assignedAnalystName: verifiedAnalyst.name,
     assignedTeam: verifiedAnalyst.team,
     assumedAt: nowIso,
+    unreadCount: 0,
     updatedAt: nowIso,
   };
 
@@ -1202,7 +1212,6 @@ export async function assumeConversation(params: {
   await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
 
   applyStateToLocal(localRecord, nextState);
-  localRecord.unreadCount = 0;
   localRecord.messages = [
     ...localRecord.messages,
     {
@@ -1268,6 +1277,7 @@ export async function sendAnalystMessage(params: {
     assignedAnalystId: verifiedAnalyst.id,
     assignedAnalystName: verifiedAnalyst.name,
     assignedTeam: verifiedAnalyst.team,
+    unreadCount: 0,
     updatedAt: nowIso,
   };
 
@@ -1276,7 +1286,6 @@ export async function sendAnalystMessage(params: {
   await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
 
   applyStateToLocal(localRecord, nextState);
-  localRecord.unreadCount = 0;
   localRecord.messages = [
     ...localRecord.messages,
     {
@@ -1342,6 +1351,7 @@ export async function returnConversationToAgent(params: {
     expectedResponseLabel: null,
     handoffAt: null,
     assumedAt: null,
+    unreadCount: 0,
     updatedAt: nowIso,
   };
 
@@ -1350,7 +1360,6 @@ export async function returnConversationToAgent(params: {
   await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
 
   applyStateToLocal(localRecord, nextState);
-  localRecord.unreadCount = 0;
   localRecord.messages = [
     ...localRecord.messages,
     {
@@ -1404,6 +1413,7 @@ export async function finishConversation(params: {
     assignedAnalystId: verifiedAnalyst.id,
     assignedAnalystName: verifiedAnalyst.name,
     assignedTeam: verifiedAnalyst.team,
+    unreadCount: 0,
     updatedAt: nowIso,
   };
 
@@ -1412,7 +1422,6 @@ export async function finishConversation(params: {
   await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
 
   applyStateToLocal(localRecord, nextState);
-  localRecord.unreadCount = 0;
   localRecord.messages = [
     ...localRecord.messages,
     {

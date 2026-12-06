@@ -1,12 +1,17 @@
-import { createTool } from "@mastra/core/tools";
-import { z } from "zod";
+import {
+  executeWithLegacyResilience,
+  isLegacyTicketServiceUnavailableError,
+} from "@/lib/legacy-ticket-gateway";
 import {
   prepareTicketUpdateDraft,
   updateEmployeeTicket,
-} from "../../../lib/tickets-service";
+} from "@/lib/tickets-service";
+import { createTool } from "@mastra/core/tools";
+import { z } from "zod";
 import { authenticatedEmployeeContextSchema } from "../request-context";
 import {
   employeeTicketSchema,
+  legacyResilienceSchema,
   ticketCreationAffectedScopeSchema,
   ticketDraftResumeSchema,
   ticketPrioritySchema,
@@ -86,11 +91,14 @@ export const updateTicketTool = createTool({
       "not_found",
       "reopen_window_expired",
       "requires_reopen",
+      "service_unavailable",
     ]),
     message: z.string(),
     ticket: employeeTicketSchema.nullable(),
     updateDraft: ticketUpdateDraftSchema.nullable(),
     editNotes: z.string().nullable(),
+    serviceUnavailable: z.boolean().optional(),
+    resilience: legacyResilienceSchema.optional(),
   }),
   mcp: {
     annotations: {
@@ -110,10 +118,44 @@ export const updateTicketTool = createTool({
       );
     }
 
-    const prepared = await prepareTicketUpdateDraft({
-      employeeId,
-      ...input,
-    });
+    const prepStartedAt = Date.now();
+    let prepared: Awaited<ReturnType<typeof prepareTicketUpdateDraft>>;
+    try {
+      const response = await executeWithLegacyResilience(
+        "prepare-ticket-update",
+        () =>
+          prepareTicketUpdateDraft({
+            employeeId,
+            ...input,
+          }),
+      );
+      prepared = response.data;
+    } catch (error) {
+      if (!isLegacyTicketServiceUnavailableError(error)) {
+        throw error;
+      }
+
+      context?.observe?.log?.("warn", "legacy_ticket_service_unavailable", {
+        employeeId,
+        operation: error.operation,
+        attempts: error.attempts,
+      });
+
+      return {
+        outcome: "service_unavailable" as const,
+        message:
+          "O sistema legado de chamados ficou temporariamente indisponível ao validar este chamado após 3 tentativas. Tente novamente em alguns segundos ou peça atendimento de um analista.",
+        ticket: null,
+        updateDraft: null,
+        editNotes: null,
+        serviceUnavailable: true,
+        resilience: {
+          attempts: error.attempts,
+          recoveredFromOutage: false,
+          totalLatencyMs: Date.now() - prepStartedAt,
+        },
+      };
+    }
 
     if (!prepared.ok) {
       context?.observe?.log?.("warn", "ticket_update_rejected", {
@@ -200,10 +242,58 @@ export const updateTicketTool = createTool({
       };
     }
 
-    const updated = await updateEmployeeTicket({
-      employeeId,
-      ...input,
-    });
+    const updateStartedAt = Date.now();
+    let updated: Awaited<ReturnType<typeof updateEmployeeTicket>>;
+    let resilience: {
+      attempts: number;
+      recoveredFromOutage: boolean;
+      totalLatencyMs: number;
+    };
+
+    try {
+      const response = await executeWithLegacyResilience("update-ticket", () =>
+        updateEmployeeTicket({
+          employeeId,
+          ...input,
+        }),
+      );
+      updated = response.data;
+      resilience = response.resilience;
+    } catch (error) {
+      if (!isLegacyTicketServiceUnavailableError(error)) {
+        throw error;
+      }
+
+      context?.observe?.log?.("warn", "legacy_ticket_service_unavailable", {
+        employeeId,
+        operation: error.operation,
+        attempts: error.attempts,
+      });
+
+      return {
+        outcome: "service_unavailable" as const,
+        message:
+          "O sistema legado de chamados ficou temporariamente indisponível ao salvar a atualização após 3 tentativas. Os dados foram preservados na conversa para tentar novamente em instantes.",
+        ticket: null,
+        updateDraft,
+        editNotes: null,
+        serviceUnavailable: true,
+        resilience: {
+          attempts: error.attempts,
+          recoveredFromOutage: false,
+          totalLatencyMs: Date.now() - updateStartedAt,
+        },
+      };
+    }
+
+    if (resilience.recoveredFromOutage) {
+      context?.observe?.log?.("warn", "legacy_ticket_service_recovered", {
+        employeeId,
+        operation: "update-ticket",
+        attempts: resilience.attempts,
+        totalLatencyMs: resilience.totalLatencyMs,
+      });
+    }
 
     if (!updated.ok) {
       context?.observe?.log?.("warn", "ticket_update_failed_on_confirm", {
@@ -218,6 +308,8 @@ export const updateTicketTool = createTool({
         ticket: null,
         updateDraft: null,
         editNotes: null,
+        serviceUnavailable: false,
+        resilience,
       };
     }
 
@@ -234,6 +326,7 @@ export const updateTicketTool = createTool({
         priority: updated.ticket.priority,
         status: updated.ticket.status,
         updatesCount: updated.ticket.updates.length,
+        attempts: resilience.attempts,
       },
     );
 
@@ -245,6 +338,8 @@ export const updateTicketTool = createTool({
       ticket: updated.ticket,
       updateDraft: updated.draft,
       editNotes: null,
+      serviceUnavailable: false,
+      resilience,
     };
   },
 });

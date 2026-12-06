@@ -386,6 +386,7 @@ export interface ConversationHandoffState {
   expectedResponseLabel: string | null;
   handoffAt: string | null;
   assumedAt: string | null;
+  unreadCount: number;
   updatedAt: string;
 }
 

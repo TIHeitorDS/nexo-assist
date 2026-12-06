@@ -160,6 +160,12 @@ export const ticketUpdateDraftSchema = z.object({
   slaBusinessHoursOnly: z.boolean(),
 });
 
+export const legacyResilienceSchema = z.object({
+  attempts: z.number().int().positive(),
+  recoveredFromOutage: z.boolean(),
+  totalLatencyMs: z.number().nonnegative(),
+});
+
 export const ticketDraftResumeSchema = z.object({
   decision: z
     .enum(["confirm", "edit", "cancel"])

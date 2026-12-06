@@ -1,10 +1,21 @@
-import { getAvailableAnalyst } from "../data/employees-data";
+import { getAvailableAnalyst } from "@/data/employees-data";
 import {
   REOPEN_WINDOW_DAYS,
   SERVICE_DESK_SLA_RULES,
   SERVICE_TICKET_TYPES,
-} from "../data/service-desk-rules";
-import { SERVICE_TICKETS } from "../data/tickets-data";
+} from "@/data/service-desk-rules";
+import {
+  evaluateTicketSla,
+  resolveReferenceDateForTicket,
+} from "@/lib/sla";
+import {
+  findAllStoredTickets,
+  findTicketByEmployeeAndCode,
+  findTicketsByEmployeeId,
+  getNextStoredTicketCode,
+  insertStoredTicket,
+  updateStoredTicket,
+} from "@/lib/tickets-repository";
 import type {
   AssignedAnalystSummary,
   EnrichedEmployeeTicket,
@@ -16,7 +27,7 @@ import type {
   TicketDraftData,
   TicketUpdateDraftData,
   TransferHandoffData,
-} from "../types/definitions";
+} from "@/types/definitions";
 
 export type { EnrichedEmployeeTicket, TicketUpdateDraftData, TransferHandoffData };
 
@@ -155,9 +166,7 @@ export const HANDOFF_REASON_LABELS: Record<HandoffReason, string> = {
   low_confidence: "Baixa confiança do agente",
 };
 
-const DATASET_REFERENCE_DATE = new Date("2026-10-21T10:15:00-03:00");
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
-const TICKET_STORE_SYMBOL = Symbol.for("nexo-assist.tickets-store");
 
 const DEFAULT_AFFECTED_LABELS: Record<
   CreateEmployeeTicketAffectedScope,
@@ -175,25 +184,6 @@ const PRIORITY_LABELS: Record<ServiceTicketPriority, string> = {
   low: "prioridade baixa",
 };
 
-function cloneTicket(ticket: ServiceTicket): ServiceTicket {
-  return {
-    ...ticket,
-    updates: ticket.updates.map((update) => ({ ...update })),
-  };
-}
-
-function getTicketStore(): ServiceTicket[] {
-  const globalStore = globalThis as typeof globalThis & {
-    [TICKET_STORE_SYMBOL]?: ServiceTicket[];
-  };
-
-  if (!globalStore[TICKET_STORE_SYMBOL]) {
-    globalStore[TICKET_STORE_SYMBOL] = SERVICE_TICKETS.map(cloneTicket);
-  }
-
-  return globalStore[TICKET_STORE_SYMBOL];
-}
-
 function formatTimeLabel(date: Date): string {
   return new Intl.DateTimeFormat("pt-BR", {
     hour: "2-digit",
@@ -210,25 +200,6 @@ function formatSlaNote(priority: ServiceTicketPriority): string {
   }
 
   return `resposta em até ${slaRule.slaLabel}`;
-}
-
-function getNextTicketCode(
-  type: ServiceTicketType,
-  tickets: readonly ServiceTicket[],
-): `${ServiceTicketType}-${number}` {
-  const fallbackBase = type === "INC" ? 20000 : 10000;
-  const prefix = `${type}-`;
-
-  let maxNumber = fallbackBase;
-  for (const ticket of tickets) {
-    if (!ticket.code.startsWith(prefix)) continue;
-    const parsed = Number.parseInt(ticket.code.slice(prefix.length), 10);
-    if (!Number.isNaN(parsed) && parsed > maxNumber) {
-      maxNumber = parsed;
-    }
-  }
-
-  return `${type}-${maxNumber + 1}`;
 }
 
 export function buildTicketDraft(
@@ -275,11 +246,10 @@ function resolveReopenMetadata(
     return { canReopen: false, daysSinceResolved: null };
   }
 
-  const referenceDate =
-    explicitReferenceDate ??
-    (resolvedDate.getTime() <= DATASET_REFERENCE_DATE.getTime()
-      ? DATASET_REFERENCE_DATE
-      : new Date());
+  const referenceDate = resolveReferenceDateForTicket(
+    ticket.resolvedAt,
+    explicitReferenceDate,
+  );
 
   const diffDays = Math.max(
     0,
@@ -299,6 +269,7 @@ function enrichTicket(
   const slaRule = SERVICE_DESK_SLA_RULES[ticket.priority];
   const typeInfo = SERVICE_TICKET_TYPES[ticket.type];
   const isOpen = ticket.status !== "resolved";
+  const slaEval = evaluateTicketSla(ticket, referenceDate);
   const { canReopen, daysSinceResolved } = resolveReopenMetadata(
     ticket,
     referenceDate,
@@ -311,10 +282,11 @@ function enrichTicket(
     ...ticketBase,
     typeLabel: typeInfo.label,
     isOpen,
+    isOverdue: slaEval.isOverdue,
     resolvedAt: ticket.resolvedAt ?? null,
     resolvedAtLabel: ticket.resolvedAtLabel ?? null,
     slaLabel: slaRule.slaLabel,
-    slaDueLabel: ticket.slaDueLabel ?? null,
+    slaDueLabel: slaEval.slaDueLabel,
     slaBusinessHoursOnly: slaRule.businessHoursOnly,
     canReopen,
     daysSinceResolved,
@@ -344,14 +316,11 @@ function compareTicketsRecency(
 
 /**
  * Camada de acesso aos chamados de um funcionário autenticado.
- * Sempre filtra por employeeId antes de qualquer outro critério para garantir
- * que chamados de outros funcionários nunca sejam expostos ou confirmados.
- * Hoje lê e grava os dados em memória (inicializados a partir de SERVICE_TICKETS);
- * em uma futura migração para banco de dados (ex.: LibSQL/Postgres), basta substituir esta camada.
+ * Sempre filtra por employeeId no banco MySQL antes de qualquer outro critério
+ * para garantir que chamados de outros funcionários nunca sejam expostos.
  */
 export async function getEmployeeTickets(
   params: GetEmployeeTicketsParams,
-  source: readonly ServiceTicket[] = getTicketStore(),
 ): Promise<GetEmployeeTicketsResult> {
   const {
     employeeId,
@@ -360,9 +329,9 @@ export async function getEmployeeTickets(
     referenceDate,
   } = params;
   const normalizedCode = normalizeTicketCode(params.ticketCode);
+  const storedTickets = await findTicketsByEmployeeId(employeeId);
 
-  const employeeTickets = source
-    .filter((ticket) => ticket.employeeId === employeeId)
+  const employeeTickets = storedTickets
     .map((ticket) => enrichTicket(ticket, referenceDate))
     .sort(compareTicketsRecency);
 
@@ -415,18 +384,17 @@ export async function getEmployeeTickets(
 
 /**
  * Cria um novo chamado vinculado exclusivamente ao funcionário autenticado
- * na store em memória (pronta para troca futura por persistência em banco).
+ * persistido no MySQL.
  */
 export async function createEmployeeTicket(
   params: CreateEmployeeTicketParams,
-  targetStore: ServiceTicket[] = getTicketStore(),
 ): Promise<EnrichedEmployeeTicket> {
   const { employeeId, referenceDate } = params;
   const draft = buildTicketDraft(params);
   const now = referenceDate ?? new Date();
   const isoNow = now.toISOString();
   const timeLabel = formatTimeLabel(now);
-  const code = getNextTicketCode(draft.type, targetStore);
+  const code = await getNextStoredTicketCode(draft.type);
   const numericSuffix = code.split("-")[1] ?? String(Date.now());
 
   const newTicket: ServiceTicket = {
@@ -461,7 +429,7 @@ export async function createEmployeeTicket(
     ],
   };
 
-  targetStore.push(newTicket);
+  await insertStoredTicket(newTicket);
 
   return enrichTicket(newTicket, now);
 }
@@ -472,18 +440,13 @@ export async function createEmployeeTicket(
  */
 export async function prepareTicketUpdateDraft(
   params: UpdateEmployeeTicketParams,
-  source: readonly ServiceTicket[] = getTicketStore(),
 ): Promise<PrepareTicketUpdateResult> {
   const { employeeId, referenceDate } = params;
   const normalizedCode = normalizeTicketCode(params.ticketCode);
 
   const ticket = normalizedCode
-    ? source.find(
-        (item) =>
-          item.employeeId === employeeId &&
-          item.code.toUpperCase() === normalizedCode,
-      )
-    : undefined;
+    ? await findTicketByEmployeeAndCode(employeeId, normalizedCode)
+    : null;
 
   if (!ticket) {
     return {
@@ -570,21 +533,19 @@ export async function prepareTicketUpdateDraft(
 
 /**
  * Atualiza (ou reabre, se resolvido há até 7 dias) um chamado pertencente
- * exclusivamente ao funcionário autenticado na store em memória.
+ * exclusivamente ao funcionário autenticado no MySQL.
  */
 export async function updateEmployeeTicket(
   params: UpdateEmployeeTicketParams,
-  targetStore: ServiceTicket[] = getTicketStore(),
 ): Promise<UpdateEmployeeTicketResult> {
-  const prepared = await prepareTicketUpdateDraft(params, targetStore);
+  const prepared = await prepareTicketUpdateDraft(params);
   if (!prepared.ok) {
     return prepared;
   }
 
-  const ticket = targetStore.find(
-    (item) =>
-      item.employeeId === params.employeeId &&
-      item.code === prepared.draft.ticketCode,
+  const ticket = await findTicketByEmployeeAndCode(
+    params.employeeId,
+    prepared.draft.ticketCode,
   );
 
   if (!ticket) {
@@ -617,9 +578,6 @@ export async function updateEmployeeTicket(
   if (prepared.draft.priorityChanged) {
     ticket.priority = prepared.draft.priority;
     ticket.priorityLabel = prepared.draft.priorityLabel;
-    if (!ticket.isOverdue) {
-      ticket.slaDueLabel = prepared.draft.slaNote;
-    }
   }
 
   if (prepared.draft.affectedChanged) {
@@ -633,12 +591,16 @@ export async function updateEmployeeTicket(
     ticket.statusTone = "warning";
     delete ticket.resolvedAt;
     delete ticket.resolvedAtLabel;
-    ticket.isOverdue = false;
-    ticket.slaDueLabel = prepared.draft.slaNote;
     ticket.lastEvent = "Chamado reaberto pelo funcionário via Nexo Assist";
   } else {
     ticket.lastEvent = "Complementado pelo funcionário via Nexo Assist";
   }
+
+  const slaEval = evaluateTicketSla(ticket, now);
+  ticket.isOverdue = slaEval.isOverdue;
+  ticket.slaDueLabel = slaEval.slaDueLabel ?? prepared.draft.slaNote;
+
+  await updateStoredTicket(ticket);
 
   return {
     ok: true,
@@ -649,34 +611,36 @@ export async function updateEmployeeTicket(
 }
 
 /**
- * Retorna todos os chamados da store viva para exibição no console do analista.
+ * Retorna todos os chamados persistidos no MySQL com SLA avaliado
+ * dinamicamente para exibição no console do analista.
  */
-export async function listAllTickets(
-  source: readonly ServiceTicket[] = getTicketStore(),
-): Promise<ServiceTicket[]> {
-  return source.map(cloneTicket);
+export async function listAllTickets(): Promise<ServiceTicket[]> {
+  const stored = await findAllStoredTickets();
+  return stored.map((ticket) => {
+    const slaEval = evaluateTicketSla(ticket);
+    return {
+      ...ticket,
+      isOverdue: slaEval.isOverdue,
+      slaDueLabel: slaEval.slaDueLabel ?? ticket.slaDueLabel,
+    };
+  });
 }
 
 /**
  * Transfere um atendimento (com ou sem chamado vinculado) para um analista
- * existente em data/employees-data.ts, atualizando o chamado na store quando
- * um ticketCode pertencente ao funcionário autenticado for informado.
+ * existente em data/employees-data.ts, persistindo a atualização no MySQL
+ * quando um ticketCode pertencente ao funcionário autenticado for informado.
  */
 export async function transferEmployeeTicket(
   params: TransferEmployeeTicketParams,
-  targetStore: ServiceTicket[] = getTicketStore(),
 ): Promise<TransferEmployeeTicketResult> {
   const { employeeId, reason, referenceDate } = params;
   const trimmedSummary = params.summary.trim();
   const normalizedCode = normalizeTicketCode(params.ticketCode);
 
-  let ticket: ServiceTicket | undefined;
+  let ticket: ServiceTicket | null = null;
   if (normalizedCode) {
-    ticket = targetStore.find(
-      (item) =>
-        item.employeeId === employeeId &&
-        item.code.toUpperCase() === normalizedCode,
-    );
+    ticket = await findTicketByEmployeeAndCode(employeeId, normalizedCode);
 
     if (!ticket) {
       return {
@@ -749,6 +713,8 @@ export async function transferEmployeeTicket(
         createdAt: isoNow,
       },
     ];
+
+    await updateStoredTicket(ticket);
   }
 
   const handoff: TransferHandoffData = {
