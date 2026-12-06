@@ -12,12 +12,17 @@ export interface LegacyGatewayOptions {
   maxDelayMs?: number;
 }
 
-const TRANSIENT_MYSQL_CODES = new Set([
+const TRANSIENT_DB_CODES = new Set([
   "ECONNRESET",
   "ETIMEDOUT",
-  "PROTOCOL_CONNECTION_LOST",
   "ECONNREFUSED",
-  "ER_LOCK_DEADLOCK",
+  "08001", // PostgreSQL sqlclient_unable_to_establish_sqlconnection
+  "08003", // PostgreSQL connection_does_not_exist
+  "08006", // PostgreSQL connection_failure
+  "40P01", // PostgreSQL deadlock_detected
+  "57P01", // PostgreSQL admin_shutdown
+  "57P02", // PostgreSQL crash_shutdown
+  "57P03", // PostgreSQL cannot_connect_now
 ]);
 
 export class LegacyTicketServiceUnavailableError extends Error {
@@ -58,7 +63,7 @@ function isTransientError(error: unknown): boolean {
   if (error instanceof LegacyTicketServiceUnavailableError) return true;
   if (!error || typeof error !== "object") return false;
   const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && TRANSIENT_MYSQL_CODES.has(code);
+  return typeof code === "string" && TRANSIENT_DB_CODES.has(code);
 }
 
 function sleep(ms: number): Promise<void> {

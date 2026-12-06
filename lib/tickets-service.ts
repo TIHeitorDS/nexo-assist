@@ -316,7 +316,7 @@ function compareTicketsRecency(
 
 /**
  * Camada de acesso aos chamados de um funcionário autenticado.
- * Sempre filtra por employeeId no banco MySQL antes de qualquer outro critério
+ * Sempre filtra por employeeId no banco PostgreSQL antes de qualquer outro critério
  * para garantir que chamados de outros funcionários nunca sejam expostos.
  */
 export async function getEmployeeTickets(
@@ -384,7 +384,7 @@ export async function getEmployeeTickets(
 
 /**
  * Cria um novo chamado vinculado exclusivamente ao funcionário autenticado
- * persistido no MySQL.
+ * persistido no PostgreSQL.
  */
 export async function createEmployeeTicket(
   params: CreateEmployeeTicketParams,
@@ -533,7 +533,7 @@ export async function prepareTicketUpdateDraft(
 
 /**
  * Atualiza (ou reabre, se resolvido há até 7 dias) um chamado pertencente
- * exclusivamente ao funcionário autenticado no MySQL.
+ * exclusivamente ao funcionário autenticado no PostgreSQL.
  */
 export async function updateEmployeeTicket(
   params: UpdateEmployeeTicketParams,
@@ -611,7 +611,7 @@ export async function updateEmployeeTicket(
 }
 
 /**
- * Retorna todos os chamados persistidos no MySQL com SLA avaliado
+ * Retorna todos os chamados persistidos no PostgreSQL com SLA avaliado
  * dinamicamente para exibição no console do analista.
  */
 export async function listAllTickets(): Promise<ServiceTicket[]> {
@@ -628,7 +628,7 @@ export async function listAllTickets(): Promise<ServiceTicket[]> {
 
 /**
  * Transfere um atendimento (com ou sem chamado vinculado) para um analista
- * existente em data/employees-data.ts, persistindo a atualização no MySQL
+ * existente em data/employees-data.ts, persistindo a atualização no PostgreSQL
  * quando um ticketCode pertencente ao funcionário autenticado for informado.
  */
 export async function transferEmployeeTicket(

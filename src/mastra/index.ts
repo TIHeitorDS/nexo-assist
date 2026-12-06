@@ -1,6 +1,7 @@
+import { getPgPool } from "@/lib/db";
 import { Mastra } from "@mastra/core/mastra";
 import { askUserTool } from "@mastra/core/tools";
-import { MySQLStore } from "@mastra/mysql";
+import { PostgresStore } from "@mastra/pg";
 import { nexoAssist } from "./agents/nexo-assist";
 import { createTicketTool } from "./tools/create-ticket-tool";
 import { getEmployeeTicketsTool } from "./tools/get-employee-tickets-tool";
@@ -20,15 +21,8 @@ export const mastra = new Mastra({
     askUserTool,
     recordDecisionTool,
   },
-  storage: new MySQLStore({
-    id: "mysql-store",
-    host: process.env.MYSQL_HOST!,
-    port: Number(process.env.MYSQL_PORT ?? 3306),
-    user: process.env.MYSQL_USER!,
-    password: process.env.MYSQL_PASSWORD,
-    database: process.env.MYSQL_DATABASE!,
-    ssl: {
-      rejectUnauthorized: process.env.MYSQL_SSL_REJECT_UNAUTHORIZED === "true",
-    },
+  storage: new PostgresStore({
+    id: "pg-store",
+    pool: getPgPool(),
   }),
 });

@@ -6,6 +6,7 @@ import {
   findAnalystById,
 } from "@/data/employees-data";
 import { extractDecisionFromMastraParts } from "@/lib/agent-decisions";
+import { CONVERSATION_STATES_TABLE, getDb } from "@/lib/db";
 import type { NexoMessageMetadata, NexoUIMessage } from "@/types/chat";
 import type {
   AnalystChatMessage,
@@ -14,27 +15,32 @@ import type {
   ConversationHandoffState,
   ConversationMode,
   ConversationTagTone,
-  HandoffReason,
-  HistoricalConversation,
   HistoricalConversationMessage,
-  ServiceTicketType,
   TransferHandoffData,
 } from "@/types/definitions";
 import { toAISdkMessages } from "@mastra/ai-sdk/ui";
 import type { MastraDBMessage } from "@mastra/core/agent";
 import type { Memory } from "@mastra/memory";
 
-const CONVERSATIONS_STORE_SYMBOL = Symbol.for(
-  "nexo-assist.conversations-store",
-);
 const TIME_ZONE = "America/Sao_Paulo";
 export const MAX_SESSION_MESSAGES = 30;
+
 const MODE_SORT_RANK: Record<ConversationMode, number> = {
   waiting_analyst: 0,
   assumed_by_analyst: 1,
   with_agent: 2,
   resolved_by_agent: 3,
 };
+
+const SEED_MESSAGES_BY_EMPLOYEE = new Map<
+  string,
+  readonly HistoricalConversationMessage[]
+>(ANALYST_CONVERSATIONS.map((item) => [item.employeeId, item.messages]));
+
+interface ConversationStateRow {
+  employee_id: string;
+  payload: string | ConversationHandoffState;
+}
 
 export interface EmployeeThreadScope {
   threadId: string;
@@ -73,205 +79,70 @@ export function isAgentPaused(mode: ConversationMode): boolean {
   return mode === "waiting_analyst" || mode === "assumed_by_analyst";
 }
 
-function cloneHistoricalMessage(
-  message: HistoricalConversationMessage,
-): HistoricalConversationMessage {
-  return { ...message };
-}
-
-function cloneHistoricalConversation(
-  conversation: HistoricalConversation,
-): HistoricalConversation {
+function buildDefaultState(employeeId: string): ConversationHandoffState {
+  const { threadId } = getEmployeeThreadScope(employeeId);
   return {
-    ...conversation,
-    messages: conversation.messages.map(cloneHistoricalMessage),
-  };
-}
-
-function getConversationStore(): Map<string, HistoricalConversation> {
-  const globalStore = globalThis as typeof globalThis & {
-    [CONVERSATIONS_STORE_SYMBOL]?: Map<string, HistoricalConversation>;
-  };
-
-  if (!globalStore[CONVERSATIONS_STORE_SYMBOL]) {
-    const map = new Map<string, HistoricalConversation>();
-    for (const item of ANALYST_CONVERSATIONS) {
-      map.set(item.employeeId, cloneHistoricalConversation(item));
-    }
-    globalStore[CONVERSATIONS_STORE_SYMBOL] = map;
-  }
-
-  return globalStore[CONVERSATIONS_STORE_SYMBOL];
-}
-
-function getOrCreateLocalConversation(
-  employeeId: string,
-): HistoricalConversation {
-  const store = getConversationStore();
-  const existing = store.get(employeeId);
-  if (existing) return existing;
-
-  const nowIso = new Date().toISOString();
-  const { conversationId } = getEmployeeThreadScope(employeeId);
-  const created: HistoricalConversation = {
-    id: conversationId,
     employeeId,
+    threadId,
     mode: "with_agent",
-    createdAt: nowIso,
-    updatedAt: nowIso,
+    ticketCode: null,
+    assignedAnalystId: null,
+    assignedAnalystName: null,
+    assignedTeam: null,
+    handoffReason: null,
+    handoffSummary: null,
+    agentConfidence: null,
+    slaDeadlineLabel: null,
+    expectedResponseLabel: null,
+    handoffAt: null,
+    assumedAt: null,
     unreadCount: 0,
-    messages: [],
+    updatedAt: new Date().toISOString(),
   };
-  store.set(employeeId, created);
-  return created;
 }
 
-function buildStateFromLocal(
-  record: HistoricalConversation,
+function parseStatePayload(
+  raw: string | ConversationHandoffState,
 ): ConversationHandoffState {
-  const { threadId } = getEmployeeThreadScope(record.employeeId);
-  const analyst = record.assignedAnalystId
-    ? findAnalystById(record.assignedAnalystId)
+  const parsed =
+    typeof raw === "string"
+      ? (JSON.parse(raw) as ConversationHandoffState)
+      : raw;
+  const analyst = parsed.assignedAnalystId
+    ? findAnalystById(parsed.assignedAnalystId)
     : undefined;
 
   return {
-    employeeId: record.employeeId,
-    threadId,
-    mode: record.mode,
-    ticketCode: record.ticketCode ?? null,
-    assignedAnalystId: analyst?.id ?? record.assignedAnalystId ?? null,
-    assignedAnalystName: analyst?.name ?? null,
-    assignedTeam: analyst?.team ?? null,
-    handoffReason: record.handoffReason ?? null,
-    handoffSummary: record.handoffSummary ?? null,
-    agentConfidence:
-      typeof record.agentConfidence === "number"
-        ? record.agentConfidence
-        : null,
-    slaDeadlineLabel: record.slaDeadlineLabel ?? null,
-    expectedResponseLabel: record.expectedResponseLabel ?? null,
-    handoffAt: record.handoffAt ?? null,
-    assumedAt: record.assumedAt ?? null,
-    unreadCount: record.unreadCount,
-    updatedAt: record.updatedAt,
+    ...parsed,
+    assignedAnalystId: analyst?.id ?? parsed.assignedAnalystId ?? null,
+    assignedAnalystName: analyst?.name ?? parsed.assignedAnalystName ?? null,
+    assignedTeam: analyst?.team ?? parsed.assignedTeam ?? null,
   };
 }
 
-function applyStateToLocal(
-  record: HistoricalConversation,
+async function writeConversationState(
   state: ConversationHandoffState,
-) {
-  record.mode = state.mode;
-  record.ticketCode = state.ticketCode ?? undefined;
-  record.assignedAnalystId = state.assignedAnalystId ?? undefined;
-  record.handoffReason = state.handoffReason ?? undefined;
-  record.handoffSummary = state.handoffSummary ?? undefined;
-  record.agentConfidence =
-    typeof state.agentConfidence === "number"
-      ? state.agentConfidence
-      : undefined;
-  record.slaDeadlineLabel = state.slaDeadlineLabel ?? undefined;
-  record.expectedResponseLabel = state.expectedResponseLabel ?? undefined;
-  record.handoffAt = state.handoffAt ?? undefined;
-  record.assumedAt = state.assumedAt ?? undefined;
-  record.unreadCount = state.unreadCount;
-  record.updatedAt = state.updatedAt;
-}
-
-function isValidMode(value: unknown): value is ConversationMode {
-  return (
-    value === "with_agent" ||
-    value === "waiting_analyst" ||
-    value === "assumed_by_analyst" ||
-    value === "resolved_by_agent"
+): Promise<void> {
+  const db = await getDb();
+  await db.query(
+    `INSERT INTO ${CONVERSATION_STATES_TABLE} (employee_id, payload, updated_at)
+     VALUES ($1, $2::jsonb, $3::timestamptz)
+     ON CONFLICT (employee_id) DO UPDATE
+     SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at`,
+    [state.employeeId, JSON.stringify(state), state.updatedAt],
   );
 }
 
-function isValidHandoffReason(value: unknown): value is HandoffReason {
-  return (
-    value === "employee_requested" ||
-    value === "critical_incident" ||
-    value === "overdue_ticket" ||
-    value === "low_confidence"
+async function listStoredConversationStates(): Promise<
+  Map<string, ConversationHandoffState>
+> {
+  const db = await getDb();
+  const { rows } = await db.query<ConversationStateRow>(
+    `SELECT employee_id, payload FROM ${CONVERSATION_STATES_TABLE}`,
   );
-}
-
-function isTicketCode(
-  value: unknown,
-): value is `${ServiceTicketType}-${number}` {
-  return typeof value === "string" && /^(INC|REQ)-\d+$/.test(value);
-}
-
-function parseStateFromThreadMetadata(
-  employeeId: string,
-  threadId: string,
-  metadata: Record<string, unknown> | undefined,
-): ConversationHandoffState | null {
-  const raw = metadata?.nexoConversationState;
-  if (!raw || typeof raw !== "object") return null;
-
-  const candidate = raw as Record<string, unknown>;
-  if (!isValidMode(candidate.mode)) return null;
-
-  const analystId =
-    typeof candidate.assignedAnalystId === "string"
-      ? candidate.assignedAnalystId
-      : null;
-  const resolvedAnalyst = analystId ? findAnalystById(analystId) : undefined;
-
-  return {
-    employeeId,
-    threadId,
-    mode: candidate.mode,
-    ticketCode: isTicketCode(candidate.ticketCode)
-      ? candidate.ticketCode
-      : null,
-    assignedAnalystId: resolvedAnalyst?.id ?? analystId,
-    assignedAnalystName:
-      resolvedAnalyst?.name ??
-      (typeof candidate.assignedAnalystName === "string"
-        ? candidate.assignedAnalystName
-        : null),
-    assignedTeam:
-      resolvedAnalyst?.team ??
-      (typeof candidate.assignedTeam === "string"
-        ? candidate.assignedTeam
-        : null),
-    handoffReason: isValidHandoffReason(candidate.handoffReason)
-      ? candidate.handoffReason
-      : null,
-    handoffSummary:
-      typeof candidate.handoffSummary === "string"
-        ? candidate.handoffSummary
-        : null,
-    agentConfidence:
-      typeof candidate.agentConfidence === "number" &&
-      Number.isFinite(candidate.agentConfidence)
-        ? candidate.agentConfidence
-        : null,
-    slaDeadlineLabel:
-      typeof candidate.slaDeadlineLabel === "string"
-        ? candidate.slaDeadlineLabel
-        : null,
-    expectedResponseLabel:
-      typeof candidate.expectedResponseLabel === "string"
-        ? candidate.expectedResponseLabel
-        : null,
-    handoffAt:
-      typeof candidate.handoffAt === "string" ? candidate.handoffAt : null,
-    assumedAt:
-      typeof candidate.assumedAt === "string" ? candidate.assumedAt : null,
-    unreadCount:
-      typeof candidate.unreadCount === "number" &&
-      Number.isFinite(candidate.unreadCount) &&
-      candidate.unreadCount >= 0
-        ? Math.floor(candidate.unreadCount)
-        : 0,
-    updatedAt:
-      typeof candidate.updatedAt === "string"
-        ? candidate.updatedAt
-        : new Date().toISOString(),
-  };
+  return new Map(
+    rows.map((row) => [row.employee_id, parseStatePayload(row.payload)]),
+  );
 }
 
 async function getAgentMemory(): Promise<Memory | null> {
@@ -284,46 +155,23 @@ async function getAgentMemory(): Promise<Memory | null> {
   }
 }
 
-async function persistThreadState(
-  memory: Memory | null,
+async function ensureThreadExists(
+  memory: Memory,
   employeeId: string,
-  state: ConversationHandoffState,
 ): Promise<void> {
-  if (!memory) return;
-
   const { threadId } = getEmployeeThreadScope(employeeId);
+  const existing = await memory.getThreadById({
+    threadId,
+    resourceId: employeeId,
+  });
+  if (existing) return;
+
   const employee = EMPLOYEES_BY_ID[employeeId];
-  const title = employee ? `Atendimento · ${employee.name}` : threadId;
-
-  try {
-    const existing = await memory.getThreadById({
-      threadId,
-      resourceId: employeeId,
-    });
-
-    const nextMetadata: Record<string, unknown> = {
-      ...(existing?.metadata ?? {}),
-      nexoConversationState: state,
-    };
-
-    if (!existing) {
-      await memory.createThread({
-        threadId,
-        resourceId: employeeId,
-        title,
-        metadata: nextMetadata,
-      });
-      return;
-    }
-
-    await memory.updateThread({
-      id: threadId,
-      title: existing.title ?? title,
-      metadata: nextMetadata,
-    });
-  } catch {
-    // Graceful fallback: state remains available in the in-memory store.
-  }
+  await memory.createThread({
+    threadId,
+    resourceId: employeeId,
+    title: employee ? `Atendimento · ${employee.name}` : threadId,
+  });
 }
 
 function historicalToMastraMessage(
@@ -380,9 +228,7 @@ function historicalToMastraMessage(
       content: {
         format: 2,
         parts: [{ type: "text", text: message.text }],
-        metadata: {
-          senderRole: "system",
-        },
+        metadata: { senderRole: "system" },
       },
     };
   }
@@ -408,41 +254,35 @@ function historicalToMastraMessage(
 async function seedHistoricalMessagesIfThreadEmpty(
   memory: Memory | null,
   employeeId: string,
-  localRecord: HistoricalConversation,
 ): Promise<void> {
-  if (!memory || localRecord.messages.length === 0) return;
+  const seedMessages = SEED_MESSAGES_BY_EMPLOYEE.get(employeeId);
+  if (!memory || !seedMessages || seedMessages.length === 0) return;
 
   const { threadId } = getEmployeeThreadScope(employeeId);
+  const recalled = await memory.recall({
+    threadId,
+    resourceId: employeeId,
+    perPage: false,
+  });
+  if (recalled.messages.length > 0) return;
 
-  try {
-    const recalled = await memory.recall({
-      threadId,
-      resourceId: employeeId,
-      perPage: false,
-    });
-
-    if (recalled.messages.length > 0) return;
-
-    const seeded = localRecord.messages.map((msg) =>
-      historicalToMastraMessage(employeeId, msg),
-    );
-    await memory.saveMessages({ messages: seeded });
-  } catch {
-    // Graceful fallback when database is temporarily unavailable.
-  }
+  await ensureThreadExists(memory, employeeId);
+  const seeded = seedMessages.map((msg) =>
+    historicalToMastraMessage(employeeId, msg),
+  );
+  await memory.saveMessages({ messages: seeded });
 }
 
-async function saveMessageToMemory(
-  memory: Memory | null,
+async function appendMessageToMemory(
+  employeeId: string,
   message: MastraDBMessage,
 ): Promise<void> {
+  const memory = await getAgentMemory();
   if (!memory) return;
 
-  try {
-    await memory.saveMessages({ messages: [message] });
-  } catch {
-    // Graceful fallback when database is temporarily unavailable.
-  }
+  await ensureThreadExists(memory, employeeId);
+  await seedHistoricalMessagesIfThreadEmpty(memory, employeeId);
+  await memory.saveMessages({ messages: [message] });
 }
 
 function formatTimeLabel(isoOrDate: string | Date): string {
@@ -747,8 +587,7 @@ function deriveLastMessagePreview(
   const lastContentMessage = [...messages]
     .reverse()
     .find((msg) => msg.role !== "system");
-  const fallbackMessage = messages[messages.length - 1];
-  const chosen = lastContentMessage ?? fallbackMessage;
+  const chosen = lastContentMessage ?? messages[messages.length - 1];
 
   if (!chosen) {
     return {
@@ -774,10 +613,10 @@ function deriveLastMessagePreview(
 }
 
 function toAnalystConversationView(
-  record: HistoricalConversation,
   state: ConversationHandoffState,
   messages: readonly HistoricalConversationMessage[],
 ): AnalystConversation {
+  const { conversationId } = getEmployeeThreadScope(state.employeeId);
   const { tagDotTone, tagLabel } = deriveConversationTag(state);
   const lastMeta = deriveLastMessagePreview(messages);
   const latestTimestamp =
@@ -795,8 +634,8 @@ function toAnalystConversationView(
     : undefined;
 
   return {
-    id: record.id,
-    employeeId: record.employeeId,
+    id: conversationId,
+    employeeId: state.employeeId,
     ticketCode: state.ticketCode ?? undefined,
     mode: state.mode,
     assignedAnalystId:
@@ -858,9 +697,7 @@ function historicalMessagesToUIMessages(
       return {
         id: msg.id,
         role: "assistant",
-        metadata: {
-          senderRole: "system",
-        },
+        metadata: { senderRole: "system" },
         parts: [{ type: "text", text: msg.text }],
       };
     }
@@ -904,37 +741,22 @@ function attachMetadataToUIMessages(
 }
 
 /**
- * Obtém o estado atual da conversa de um funcionário, priorizando o estado
- * persistido no Mastra Memory (MySQL) com fallback para o histórico local.
+ * Obtém o estado atual da conversa diretamente do PostgreSQL (`nexo_conversation_states`).
  */
 export async function getConversationState(
   employeeId: string,
 ): Promise<ConversationHandoffState> {
-  const localRecord = getOrCreateLocalConversation(employeeId);
-  const { threadId } = getEmployeeThreadScope(employeeId);
-  const memory = await getAgentMemory();
+  const db = await getDb();
+  const { rows } = await db.query<ConversationStateRow>(
+    `SELECT employee_id, payload FROM ${CONVERSATION_STATES_TABLE} WHERE employee_id = $1 LIMIT 1`,
+    [employeeId],
+  );
 
-  if (memory) {
-    try {
-      const thread = await memory.getThreadById({
-        threadId,
-        resourceId: employeeId,
-      });
-      const persisted = parseStateFromThreadMetadata(
-        employeeId,
-        threadId,
-        thread?.metadata,
-      );
-      if (persisted) {
-        applyStateToLocal(localRecord, persisted);
-        return persisted;
-      }
-    } catch {
-      // Fall back to in-memory store.
-    }
+  if (rows[0]) {
+    return parseStatePayload(rows[0].payload);
   }
 
-  return buildStateFromLocal(localRecord);
+  return buildDefaultState(employeeId);
 }
 
 /**
@@ -969,7 +791,6 @@ export async function getEmployeeChatHistory(employeeId: string): Promise<{
   conversation: ConversationHandoffState;
 }> {
   const conversation = await getConversationState(employeeId);
-  const localRecord = getOrCreateLocalConversation(employeeId);
   const { threadId } = getEmployeeThreadScope(employeeId);
   const memory = await getAgentMemory();
 
@@ -999,10 +820,11 @@ export async function getEmployeeChatHistory(employeeId: string): Promise<{
 
   // Se o funcionário já possui uma conversa histórica transferida/assumida sem
   // mensagens gravadas ainda na Memory (ex.: Carla Mendes ou Bruno Tavares),
-  // projeta o histórico para manter /chat e /conversations 100% alinhados.
-  if (isAgentPaused(conversation.mode) && localRecord.messages.length > 0) {
+  // projeta o histórico inicial para manter /chat e /conversations alinhados.
+  const seedMessages = SEED_MESSAGES_BY_EMPLOYEE.get(employeeId);
+  if (isAgentPaused(conversation.mode) && seedMessages && seedMessages.length > 0) {
     return {
-      messages: historicalMessagesToUIMessages(localRecord.messages),
+      messages: historicalMessagesToUIMessages(seedMessages),
       conversation,
     };
   }
@@ -1014,8 +836,7 @@ export async function getEmployeeChatHistory(employeeId: string): Promise<{
 }
 
 /**
- * Marca a conversa como `waiting_analyst`, gravando resumo do caso, motivo,
- * confiança e analista atribuído, pausando o agente até ação no console.
+ * Marca a conversa como `waiting_analyst`, pausando o agente até ação no console.
  */
 export async function markConversationWaitingAnalyst(params: {
   employeeId: string;
@@ -1023,15 +844,13 @@ export async function markConversationWaitingAnalyst(params: {
 }): Promise<ConversationHandoffState> {
   const { employeeId, handoff } = params;
   const currentState = await getConversationState(employeeId);
-  const localRecord = getOrCreateLocalConversation(employeeId);
   const { threadId } = getEmployeeThreadScope(employeeId);
-  const nowIso = handoff.transferredAt;
 
   const nextState: ConversationHandoffState = {
     employeeId,
     threadId,
     mode: "waiting_analyst",
-    ticketCode: handoff.ticketCode ?? localRecord.ticketCode ?? null,
+    ticketCode: handoff.ticketCode ?? currentState.ticketCode ?? null,
     assignedAnalystId: handoff.analyst.id,
     assignedAnalystName: handoff.analyst.name,
     assignedTeam: handoff.analyst.team,
@@ -1040,17 +859,13 @@ export async function markConversationWaitingAnalyst(params: {
     agentConfidence: handoff.agentConfidence,
     slaDeadlineLabel: handoff.slaDeadlineLabel,
     expectedResponseLabel: handoff.expectedResponseLabel,
-    handoffAt: nowIso,
+    handoffAt: handoff.transferredAt,
     assumedAt: null,
     unreadCount: Math.max(1, currentState.unreadCount + 1),
-    updatedAt: nowIso,
+    updatedAt: handoff.transferredAt,
   };
 
-  applyStateToLocal(localRecord, nextState);
-
-  const memory = await getAgentMemory();
-  await persistThreadState(memory, employeeId, nextState);
-
+  await writeConversationState(nextState);
   return nextState;
 }
 
@@ -1068,37 +883,12 @@ export async function appendEmployeeMessageWhilePaused(params: {
 
   if (!trimmed) return state;
 
-  const localRecord = getOrCreateLocalConversation(employeeId);
   const { threadId } = getEmployeeThreadScope(employeeId);
   const now = new Date();
   const nowIso = now.toISOString();
   const msgId = `emp-msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-  const memory = await getAgentMemory();
-  await persistThreadState(memory, employeeId, {
-    ...state,
-    updatedAt: nowIso,
-  });
-  await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
-
-  const nextState: ConversationHandoffState = {
-    ...state,
-    unreadCount: state.unreadCount + 1,
-    updatedAt: nowIso,
-  };
-
-  applyStateToLocal(localRecord, nextState);
-  localRecord.messages = [
-    ...localRecord.messages,
-    {
-      id: msgId,
-      role: "client",
-      text: trimmed,
-      createdAt: nowIso,
-    },
-  ];
-
-  await saveMessageToMemory(memory, {
+  await appendMessageToMemory(employeeId, {
     id: msgId,
     threadId,
     resourceId: employeeId,
@@ -1110,14 +900,18 @@ export async function appendEmployeeMessageWhilePaused(params: {
     },
   });
 
-  await persistThreadState(memory, employeeId, nextState);
+  const nextState: ConversationHandoffState = {
+    ...state,
+    unreadCount: state.unreadCount + 1,
+    updatedAt: nowIso,
+  };
 
+  await writeConversationState(nextState);
   return nextState;
 }
 
 /**
- * Reativa o modo `with_agent` quando um funcionário inicia uma nova mensagem
- * após um atendimento previamente encerrado (`resolved_by_agent`).
+ * Reativa o modo `with_agent` quando o funcionário envia nova mensagem após encerramento.
  */
 export async function resumeConversationForAgent(
   employeeId: string,
@@ -1125,8 +919,6 @@ export async function resumeConversationForAgent(
   const state = await getConversationState(employeeId);
   if (state.mode !== "resolved_by_agent") return state;
 
-  const localRecord = getOrCreateLocalConversation(employeeId);
-  const nowIso = new Date().toISOString();
   const nextState: ConversationHandoffState = {
     ...state,
     mode: "with_agent",
@@ -1137,25 +929,24 @@ export async function resumeConversationForAgent(
     expectedResponseLabel: null,
     handoffAt: null,
     assumedAt: null,
-    updatedAt: nowIso,
+    updatedAt: new Date().toISOString(),
   };
 
-  applyStateToLocal(localRecord, nextState);
-  const memory = await getAgentMemory();
-  await persistThreadState(memory, employeeId, nextState);
-
+  await writeConversationState(nextState);
   return nextState;
 }
 
 async function getSingleAnalystConversationView(
   employeeId: string,
+  preloadedState?: ConversationHandoffState,
 ): Promise<AnalystConversation> {
-  const localRecord = getOrCreateLocalConversation(employeeId);
-  const state = await getConversationState(employeeId);
+  const state = preloadedState ?? (await getConversationState(employeeId));
   const { threadId } = getEmployeeThreadScope(employeeId);
   const memory = await getAgentMemory();
 
-  let messages: readonly HistoricalConversationMessage[] = localRecord.messages;
+  let messages: readonly HistoricalConversationMessage[] =
+    SEED_MESSAGES_BY_EMPLOYEE.get(employeeId) ?? [];
+
   if (memory) {
     try {
       const recalled = await memory.recall({
@@ -1170,22 +961,28 @@ async function getSingleAnalystConversationView(
         }
       }
     } catch {
-      // Keep local historical messages.
+      // Mantém projeção inicial caso o Memory não tenha thread criada ainda.
     }
   }
 
-  return toAnalystConversationView(localRecord, state, messages);
+  return toAnalystConversationView(state, messages);
 }
 
 /**
- * Lista todas as conversas para o console do analista, combinando estado e
- * mensagens persistidas no Mastra Memory com o histórico inicial refatorado.
+ * Lista todas as conversas para o console do analista a partir do PostgreSQL.
  */
 export async function listAnalystConversations(): Promise<
   AnalystConversation[]
 > {
+  const statesByEmployee = await listStoredConversationStates();
+
   const views = await Promise.all(
-    EMPLOYEES.map((employee) => getSingleAnalystConversationView(employee.id)),
+    EMPLOYEES.map((employee) =>
+      getSingleAnalystConversationView(
+        employee.id,
+        statesByEmployee.get(employee.id) ?? buildDefaultState(employee.id),
+      ),
+    ),
   );
 
   return views.sort((a, b) => {
@@ -1212,14 +1009,12 @@ export async function assumeConversation(params: {
   const { employeeId } = params;
   const verifiedAnalyst = findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
   const currentState = await getConversationState(employeeId);
-  const localRecord = getOrCreateLocalConversation(employeeId);
-  const { threadId } = getEmployeeThreadScope(employeeId);
+  const { threadId, conversationId } = getEmployeeThreadScope(employeeId);
 
   const now = new Date();
   const nowIso = now.toISOString();
-  const timeLabel = formatTimeLabel(now);
-  const eventId = `${localRecord.id}-assumed-${Date.now()}`;
-  const eventText = `${verifiedAnalyst.name} assumiu o atendimento · ${timeLabel}`;
+  const eventId = `${conversationId}-assumed-${Date.now()}`;
+  const eventText = `${verifiedAnalyst.name} assumiu o atendimento · ${formatTimeLabel(now)}`;
 
   const nextState: ConversationHandoffState = {
     ...currentState,
@@ -1232,22 +1027,8 @@ export async function assumeConversation(params: {
     updatedAt: nowIso,
   };
 
-  const memory = await getAgentMemory();
-  await persistThreadState(memory, employeeId, nextState);
-  await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
-
-  applyStateToLocal(localRecord, nextState);
-  localRecord.messages = [
-    ...localRecord.messages,
-    {
-      id: eventId,
-      role: "system",
-      text: eventText,
-      createdAt: nowIso,
-    },
-  ];
-
-  await saveMessageToMemory(memory, {
+  await writeConversationState(nextState);
+  await appendMessageToMemory(employeeId, {
     id: eventId,
     threadId,
     resourceId: employeeId,
@@ -1256,13 +1037,11 @@ export async function assumeConversation(params: {
     content: {
       format: 2,
       parts: [{ type: "text", text: eventText }],
-      metadata: {
-        senderRole: "system",
-      },
+      metadata: { senderRole: "system" },
     },
   });
 
-  return getSingleAnalystConversationView(employeeId);
+  return getSingleAnalystConversationView(employeeId, nextState);
 }
 
 /**
@@ -1291,11 +1070,10 @@ export async function sendAnalystMessage(params: {
     };
   }
 
-  const localRecord = getOrCreateLocalConversation(employeeId);
-  const { threadId } = getEmployeeThreadScope(employeeId);
+  const { threadId, conversationId } = getEmployeeThreadScope(employeeId);
   const now = new Date();
   const nowIso = now.toISOString();
-  const msgId = `${localRecord.id}-analyst-${Date.now()}`;
+  const msgId = `${conversationId}-analyst-${Date.now()}`;
 
   const nextState: ConversationHandoffState = {
     ...currentState,
@@ -1306,25 +1084,8 @@ export async function sendAnalystMessage(params: {
     updatedAt: nowIso,
   };
 
-  const memory = await getAgentMemory();
-  await persistThreadState(memory, employeeId, nextState);
-  await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
-
-  applyStateToLocal(localRecord, nextState);
-  localRecord.messages = [
-    ...localRecord.messages,
-    {
-      id: msgId,
-      role: "analyst",
-      senderId: verifiedAnalyst.id,
-      senderName: verifiedAnalyst.name,
-      badgeLabel: "Analista",
-      text: trimmed,
-      createdAt: nowIso,
-    },
-  ];
-
-  await saveMessageToMemory(memory, {
+  await writeConversationState(nextState);
+  await appendMessageToMemory(employeeId, {
     id: msgId,
     threadId,
     resourceId: employeeId,
@@ -1343,7 +1104,10 @@ export async function sendAnalystMessage(params: {
     },
   });
 
-  const conversation = await getSingleAnalystConversationView(employeeId);
+  const conversation = await getSingleAnalystConversationView(
+    employeeId,
+    nextState,
+  );
   return { ok: true, conversation };
 }
 
@@ -1357,14 +1121,12 @@ export async function returnConversationToAgent(params: {
   const { employeeId } = params;
   const verifiedAnalyst = findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
   const currentState = await getConversationState(employeeId);
-  const localRecord = getOrCreateLocalConversation(employeeId);
-  const { threadId } = getEmployeeThreadScope(employeeId);
+  const { threadId, conversationId } = getEmployeeThreadScope(employeeId);
 
   const now = new Date();
   const nowIso = now.toISOString();
-  const timeLabel = formatTimeLabel(now);
-  const eventId = `${localRecord.id}-returned-${Date.now()}`;
-  const eventText = `Conversa devolvida ao Nexo Assist por ${verifiedAnalyst.name} · ${timeLabel}`;
+  const eventId = `${conversationId}-returned-${Date.now()}`;
+  const eventText = `Conversa devolvida ao Nexo Assist por ${verifiedAnalyst.name} · ${formatTimeLabel(now)}`;
 
   const nextState: ConversationHandoffState = {
     ...currentState,
@@ -1380,22 +1142,8 @@ export async function returnConversationToAgent(params: {
     updatedAt: nowIso,
   };
 
-  const memory = await getAgentMemory();
-  await persistThreadState(memory, employeeId, nextState);
-  await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
-
-  applyStateToLocal(localRecord, nextState);
-  localRecord.messages = [
-    ...localRecord.messages,
-    {
-      id: eventId,
-      role: "system",
-      text: eventText,
-      createdAt: nowIso,
-    },
-  ];
-
-  await saveMessageToMemory(memory, {
+  await writeConversationState(nextState);
+  await appendMessageToMemory(employeeId, {
     id: eventId,
     threadId,
     resourceId: employeeId,
@@ -1404,13 +1152,11 @@ export async function returnConversationToAgent(params: {
     content: {
       format: 2,
       parts: [{ type: "text", text: eventText }],
-      metadata: {
-        senderRole: "system",
-      },
+      metadata: { senderRole: "system" },
     },
   });
 
-  return getSingleAnalystConversationView(employeeId);
+  return getSingleAnalystConversationView(employeeId, nextState);
 }
 
 /**
@@ -1423,14 +1169,12 @@ export async function finishConversation(params: {
   const { employeeId } = params;
   const verifiedAnalyst = findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
   const currentState = await getConversationState(employeeId);
-  const localRecord = getOrCreateLocalConversation(employeeId);
-  const { threadId } = getEmployeeThreadScope(employeeId);
+  const { threadId, conversationId } = getEmployeeThreadScope(employeeId);
 
   const now = new Date();
   const nowIso = now.toISOString();
-  const timeLabel = formatTimeLabel(now);
-  const eventId = `${localRecord.id}-finished-${Date.now()}`;
-  const eventText = `Atendimento encerrado por ${verifiedAnalyst.name} · ${timeLabel}`;
+  const eventId = `${conversationId}-finished-${Date.now()}`;
+  const eventText = `Atendimento encerrado por ${verifiedAnalyst.name} · ${formatTimeLabel(now)}`;
 
   const nextState: ConversationHandoffState = {
     ...currentState,
@@ -1442,22 +1186,8 @@ export async function finishConversation(params: {
     updatedAt: nowIso,
   };
 
-  const memory = await getAgentMemory();
-  await persistThreadState(memory, employeeId, nextState);
-  await seedHistoricalMessagesIfThreadEmpty(memory, employeeId, localRecord);
-
-  applyStateToLocal(localRecord, nextState);
-  localRecord.messages = [
-    ...localRecord.messages,
-    {
-      id: eventId,
-      role: "system",
-      text: eventText,
-      createdAt: nowIso,
-    },
-  ];
-
-  await saveMessageToMemory(memory, {
+  await writeConversationState(nextState);
+  await appendMessageToMemory(employeeId, {
     id: eventId,
     threadId,
     resourceId: employeeId,
@@ -1466,11 +1196,9 @@ export async function finishConversation(params: {
     content: {
       format: 2,
       parts: [{ type: "text", text: eventText }],
-      metadata: {
-        senderRole: "system",
-      },
+      metadata: { senderRole: "system" },
     },
   });
 
-  return getSingleAnalystConversationView(employeeId);
+  return getSingleAnalystConversationView(employeeId, nextState);
 }
