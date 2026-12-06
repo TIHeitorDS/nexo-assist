@@ -166,6 +166,119 @@ function toToolStepItems(
           label: "preparando rascunho do chamado…",
         });
       }
+      return;
+    }
+
+    if (part.type === "tool-updateTicketTool") {
+      const inputCode = part.input?.ticketCode?.trim().toUpperCase() || null;
+      const inputIsReopen = Boolean(part.input?.reopen);
+
+      if (part.state === "output-available") {
+        const ticketCode =
+          part.output.ticket?.code ??
+          part.output.updateDraft?.ticketCode ??
+          inputCode;
+        const isReopen = Boolean(
+          part.output.updateDraft?.isReopen ?? inputIsReopen,
+        );
+
+        if (part.output.outcome === "updated") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: ticketCode
+              ? `atualizou o chamado ${ticketCode}`
+              : "atualizou o chamado",
+          });
+        } else if (part.output.outcome === "reopened") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: ticketCode
+              ? `reabriu o chamado ${ticketCode}`
+              : "reabriu o chamado",
+          });
+        } else if (part.output.outcome === "edit_requested") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: isReopen
+              ? "solicitou ajuste na reabertura"
+              : "solicitou ajuste na atualização",
+          });
+        } else if (part.output.outcome === "cancelled") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: isReopen
+              ? "cancelou a reabertura do chamado"
+              : "cancelou a atualização do chamado",
+          });
+        } else if (part.output.outcome === "reopen_window_expired") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: ticketCode
+              ? `verificou o prazo de reabertura do ${ticketCode}`
+              : "verificou o prazo de reabertura",
+          });
+        } else if (part.output.outcome === "not_found") {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: ticketCode
+              ? `verificou o ${ticketCode}`
+              : "verificou o chamado",
+          });
+        } else {
+          items.push({
+            key: `${messageId}-${index}`,
+            tone: "done",
+            label: "validou a atualização do chamado",
+          });
+        }
+        return;
+      }
+
+      if (part.state === "output-error") {
+        items.push({
+          key: `${messageId}-${index}`,
+          tone: "error",
+          label: inputIsReopen
+            ? "erro ao reabrir o chamado"
+            : "erro ao atualizar o chamado",
+        });
+        return;
+      }
+
+      if (
+        part.state === "input-available" &&
+        hasSuspendedPartForToolCall(parts, part.toolCallId)
+      ) {
+        items.push({
+          key: `${messageId}-${index}`,
+          tone: "done",
+          label: inputIsReopen
+            ? "montou o rascunho da reabertura"
+            : "montou o rascunho da atualização",
+        });
+        return;
+      }
+
+      if (
+        part.state === "input-streaming" ||
+        part.state === "input-available"
+      ) {
+        items.push({
+          key: `${messageId}-${index}`,
+          tone: "loading",
+          label: inputCode
+            ? inputIsReopen
+              ? `preparando reabertura do ${inputCode}…`
+              : `preparando atualização do ${inputCode}…`
+            : "preparando atualização do chamado…",
+        });
+      }
     }
   });
 

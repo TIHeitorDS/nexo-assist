@@ -103,3 +103,43 @@ export const ticketDraftSchema = z.object({
   slaBusinessHoursOnly: z.boolean(),
   priorityReason: z.string(),
 });
+
+export const ticketUpdateDraftSchema = z.object({
+  ticketCode: z.string(),
+  type: ticketTypeSchema,
+  typeLabel: z.string(),
+  title: z.string(),
+  category: ticketCategorySchema,
+  isReopen: z.boolean(),
+  currentStatusLabel: z.string(),
+  nextStatusLabel: z.string(),
+  additionalInfo: z.string(),
+  currentPriority: ticketPrioritySchema,
+  priority: ticketPrioritySchema,
+  priorityChanged: z.boolean(),
+  priorityLabel: z.string(),
+  priorityReason: z.string().nullable(),
+  currentAffected: ticketAffectedScopeSchema,
+  affected: ticketAffectedScopeSchema,
+  affectedLabel: z.string(),
+  affectedChanged: z.boolean(),
+  slaLabel: z.string(),
+  slaNote: z.string(),
+  slaBusinessHoursOnly: z.boolean(),
+});
+
+export const ticketDraftResumeSchema = z.object({
+  decision: z
+    .enum(["confirm", "edit", "cancel"])
+    .describe(
+      "'confirm' quando o funcionário confirmar a operação do rascunho; 'edit' quando pedir alterações nos campos do rascunho; 'cancel' quando desistir.",
+    ),
+  editNotes: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      "Alterações solicitadas pelo funcionário quando decision for 'edit'.",
+    ),
+});

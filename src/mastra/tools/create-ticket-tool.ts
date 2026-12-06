@@ -9,6 +9,7 @@ import {
   employeeTicketSchema,
   ticketCategorySchema,
   ticketCreationAffectedScopeSchema,
+  ticketDraftResumeSchema,
   ticketDraftSchema,
   ticketPrioritySchema,
   ticketTypeSchema,
@@ -17,22 +18,6 @@ import {
 const createTicketSuspendSchema = z.object({
   draft: ticketDraftSchema,
   message: z.string(),
-});
-
-const createTicketResumeSchema = z.object({
-  decision: z
-    .enum(["confirm", "edit", "cancel"])
-    .describe(
-      "'confirm' quando o funcionário confirmar a abertura do chamado; 'edit' quando pedir alterações nos campos do rascunho; 'cancel' quando desistir de abrir o chamado.",
-    ),
-  editNotes: z
-    .string()
-    .trim()
-    .min(1)
-    .optional()
-    .describe(
-      "Alterações solicitadas pelo funcionário quando decision for 'edit'.",
-    ),
 });
 
 export const createTicketTool = createTool({
@@ -87,7 +72,7 @@ export const createTicketTool = createTool({
       ),
   }),
   suspendSchema: createTicketSuspendSchema,
-  resumeSchema: createTicketResumeSchema,
+  resumeSchema: ticketDraftResumeSchema,
   outputSchema: z.object({
     outcome: z.enum(["created", "edit_requested", "cancelled"]),
     message: z.string(),

@@ -12,6 +12,7 @@ import type {
   TicketDraftData,
   TicketDraftState,
   TicketTone,
+  TicketUpdateDraftData,
 } from "@/types/definitions";
 
 const DOT_TONE_CLASSES: Record<TicketTone, string> = {
@@ -57,7 +58,11 @@ interface TicketCardViewModel {
   statusLabel: string;
   statusTone: TicketTone;
   title: string;
-  description: string;
+  description?: string;
+  callout?: {
+    label: string;
+    text: string;
+  };
   fields: readonly TicketCardField[];
   showConfirmationActions: boolean;
   isCancelled: boolean;
@@ -69,6 +74,14 @@ function getPriorityTone(priority: ServiceTicketPriority): TicketTone {
 
 function buildTicketModel(ticket: EnrichedEmployeeTicket): TicketCardViewModel {
   const slaRule = SERVICE_DESK_SLA_RULES[ticket.priority];
+  const latestUpdate = ticket.updates[ticket.updates.length - 1];
+  const recentEmployeeCallout =
+    ticket.updatedAtLabel === "agora" && latestUpdate?.author === "employee"
+      ? {
+          label: "Último complemento",
+          text: latestUpdate.message,
+        }
+      : undefined;
 
   return {
     kind: ticket.typeLabel,
@@ -77,6 +90,7 @@ function buildTicketModel(ticket: EnrichedEmployeeTicket): TicketCardViewModel {
     statusTone: ticket.statusTone,
     title: ticket.title,
     description: ticket.description,
+    callout: recentEmployeeCallout,
     fields: [
       { label: "Categoria", value: `${ticket.type} › ${ticket.category}` },
       {
@@ -142,10 +156,73 @@ function buildDraftModel(
   };
 }
 
+function buildUpdateDraftModel(
+  updateDraft: TicketUpdateDraftData,
+  draftState: TicketDraftState,
+): TicketCardViewModel {
+  const currentSlaRule = SERVICE_DESK_SLA_RULES[updateDraft.currentPriority];
+  const nextSlaRule = SERVICE_DESK_SLA_RULES[updateDraft.priority];
+  const typeInfo = SERVICE_TICKET_TYPES[updateDraft.type];
+  const statusMeta = DRAFT_STATUS_META[draftState];
+
+  return {
+    kind: updateDraft.isReopen
+      ? "Reabertura de chamado"
+      : "Atualização de chamado",
+    code: updateDraft.ticketCode,
+    statusLabel: statusMeta.label,
+    statusTone: statusMeta.tone,
+    title: updateDraft.title,
+    callout: {
+      label: updateDraft.isReopen
+        ? "Motivo da reabertura"
+        : "Nova informação",
+      text: updateDraft.additionalInfo,
+    },
+    fields: [
+      {
+        label: "Tipo e categoria",
+        value: `${typeInfo.code} · ${updateDraft.category}`,
+      },
+      {
+        label: "Status",
+        value: updateDraft.isReopen
+          ? `${updateDraft.currentStatusLabel} → ${updateDraft.nextStatusLabel}`
+          : updateDraft.currentStatusLabel,
+        dotTone: updateDraft.isReopen ? "warning" : undefined,
+      },
+      {
+        label: "Prioridade",
+        value: updateDraft.priorityChanged
+          ? `${currentSlaRule.label} → ${nextSlaRule.label}`
+          : nextSlaRule.label,
+        dotTone: getPriorityTone(updateDraft.priority),
+        note:
+          updateDraft.priorityChanged || updateDraft.isReopen
+            ? formatDraftNote(updateDraft.slaNote)
+            : undefined,
+      },
+      {
+        label: "Afetados",
+        value:
+          updateDraft.affectedLabel ||
+          AFFECTED_SCOPE_LABELS[updateDraft.affected],
+      },
+    ],
+    showConfirmationActions: draftState === "pending",
+    isCancelled:
+      draftState === "answered" ||
+      draftState === "cancelled" ||
+      draftState === "edited",
+  };
+}
+
 export default function TicketCard(props: TicketCardProps) {
   const model = props.ticket
     ? buildTicketModel(props.ticket)
-    : buildDraftModel(props.draft, props.draftState ?? "pending");
+    : props.updateDraft
+      ? buildUpdateDraftModel(props.updateDraft, props.draftState ?? "pending")
+      : buildDraftModel(props.draft, props.draftState ?? "pending");
 
   const gridColsClass =
     model.fields.length === 4
@@ -187,9 +264,22 @@ export default function TicketCard(props: TicketCardProps) {
           {model.title}
         </h2>
 
-        <p className="text-[13.5px] leading-normal text-ink-2">
-          {model.description}
-        </p>
+        {model.description && (
+          <p className="text-[13.5px] leading-normal text-ink-2">
+            {model.description}
+          </p>
+        )}
+
+        {model.callout && (
+          <div className="mt-1 rounded-xl border border-rule bg-desk px-3 py-2.5">
+            <p className="text-[11.5px] font-semibold tracking-[0.01em] text-ink-3">
+              {model.callout.label}
+            </p>
+            <p className="mt-0.5 text-[13.5px] leading-normal text-ink">
+              {model.callout.text}
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="px-4.5 pb-4">

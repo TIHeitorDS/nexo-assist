@@ -103,12 +103,12 @@ export default function EmployeeChatWorkspace() {
     }
 
     if (decision === "confirm") {
-      sendMessage({ text: "Confirmar abertura do chamado" });
+      sendMessage({ text: "Confirmar rascunho do chamado" });
       return;
     }
 
     if (decision === "cancel") {
-      sendMessage({ text: "Cancelar abertura do chamado" });
+      sendMessage({ text: "Cancelar rascunho do chamado" });
       return;
     }
 

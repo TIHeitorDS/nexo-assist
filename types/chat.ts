@@ -2,11 +2,13 @@ import type {
   CreateTicketDraftInput,
   EnrichedEmployeeTicket,
   GetEmployeeTicketsResult,
+  UpdateTicketDraftInput,
 } from "@/lib/tickets-service";
 import type {
   HelpCenterArticle,
   ServiceTicketCategory,
   TicketDraftData,
+  TicketUpdateDraftData,
 } from "@/types/definitions";
 import type { AskUserSuspendPayload } from "@mastra/core/tools";
 import type { UIMessage } from "ai";
@@ -30,6 +32,26 @@ export interface CreateTicketSuspendPayload {
   message: string;
 }
 
+export interface UpdateTicketToolOutput {
+  outcome:
+    | "updated"
+    | "reopened"
+    | "edit_requested"
+    | "cancelled"
+    | "not_found"
+    | "reopen_window_expired"
+    | "requires_reopen";
+  message: string;
+  ticket: EnrichedEmployeeTicket | null;
+  updateDraft: TicketUpdateDraftData | null;
+  editNotes: string | null;
+}
+
+export interface UpdateTicketSuspendPayload {
+  updateDraft: TicketUpdateDraftData;
+  message: string;
+}
+
 export type AskUserToolOutput =
   | string
   | {
@@ -41,7 +63,10 @@ export interface SuspendedToolCallData {
   runId?: string;
   toolCallId?: string;
   toolName?: string;
-  suspendPayload?: CreateTicketSuspendPayload | AskUserSuspendPayload;
+  suspendPayload?:
+    | CreateTicketSuspendPayload
+    | UpdateTicketSuspendPayload
+    | AskUserSuspendPayload;
   resumed?: boolean;
 }
 
@@ -70,6 +95,10 @@ export type NexoUITools = {
   createTicketTool: {
     input: CreateTicketDraftInput;
     output: CreateTicketToolOutput;
+  };
+  updateTicketTool: {
+    input: UpdateTicketDraftInput;
+    output: UpdateTicketToolOutput;
   };
   askUserTool: {
     input: AskUserSuspendPayload;

@@ -79,6 +79,30 @@ export interface TicketDraftData extends ServiceTicketOpening {
   slaNote?: string;
 }
 
+export interface TicketUpdateDraftData {
+  ticketCode: `${ServiceTicketType}-${number}`;
+  type: ServiceTicketType;
+  typeLabel: string;
+  title: string;
+  category: ServiceTicketCategory;
+  isReopen: boolean;
+  currentStatusLabel: string;
+  nextStatusLabel: string;
+  additionalInfo: string;
+  currentPriority: ServiceTicketPriority;
+  priority: ServiceTicketPriority;
+  priorityChanged: boolean;
+  priorityLabel: string;
+  priorityReason: string | null;
+  currentAffected: ServiceTicketAffectedScope;
+  affected: ServiceTicketAffectedScope;
+  affectedLabel: string;
+  affectedChanged: boolean;
+  slaLabel: string;
+  slaNote: string;
+  slaBusinessHoursOnly: boolean;
+}
+
 export interface TicketDraftActionsProps {
   disabled?: boolean;
   shortcutEnabled?: boolean;
@@ -91,10 +115,23 @@ export type TicketCardProps =
   | {
       ticket: EnrichedEmployeeTicket;
       draft?: never;
+      updateDraft?: never;
     }
   | {
       ticket?: never;
       draft: TicketDraftData;
+      updateDraft?: never;
+      draftState?: TicketDraftState;
+      disabled?: boolean;
+      shortcutEnabled?: boolean;
+      onConfirm?: () => void;
+      onEdit?: (editNotes?: string) => void;
+      onCancel?: () => void;
+    }
+  | {
+      ticket?: never;
+      draft?: never;
+      updateDraft: TicketUpdateDraftData;
       draftState?: TicketDraftState;
       disabled?: boolean;
       shortcutEnabled?: boolean;

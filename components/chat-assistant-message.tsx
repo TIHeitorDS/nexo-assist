@@ -152,6 +152,53 @@ export default function ChatAssistantMessage({
     }
 
     if (
+      part.type === "tool-updateTicketTool" &&
+      part.state === "output-available" &&
+      (part.output.outcome === "updated" ||
+        part.output.outcome === "reopened") &&
+      part.output.ticket
+    ) {
+      flushBubble(`${message.id}-bubble-before-updated-${index}`);
+      blocks.push(
+        <TicketCard
+          key={`${message.id}-updated-${index}`}
+          ticket={part.output.ticket}
+        />,
+      );
+      return;
+    }
+
+    if (
+      part.type === "tool-updateTicketTool" &&
+      part.state === "input-available"
+    ) {
+      const suspended = suspendedByToolCallId.get(part.toolCallId);
+      const payload = suspended?.suspendPayload;
+      if (!payload || !("updateDraft" in payload)) return;
+
+      flushBubble(`${message.id}-bubble-before-update-draft-${index}`);
+
+      const isPending = isLastMessage && !suspended.resumed;
+      const isActionable = isPending && !disabled;
+
+      blocks.push(
+        <TicketCard
+          key={`${message.id}-update-draft-${index}`}
+          updateDraft={payload.updateDraft}
+          draftState={isPending ? "pending" : "answered"}
+          disabled={!isActionable}
+          shortcutEnabled={isActionable}
+          onConfirm={() => onDraftDecision?.("confirm", suspended.runId)}
+          onEdit={(editNotes) =>
+            onDraftDecision?.("edit", suspended.runId, editNotes)
+          }
+          onCancel={() => onDraftDecision?.("cancel", suspended.runId)}
+        />,
+      );
+      return;
+    }
+
+    if (
       part.type === "tool-getEmployeeTicketsTool" &&
       part.state === "output-available" &&
       part.output.display === "detail" &&

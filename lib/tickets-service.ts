@@ -11,9 +11,10 @@ import type {
   ServiceTicketPriority,
   ServiceTicketType,
   TicketDraftData,
+  TicketUpdateDraftData,
 } from "../types/definitions";
 
-export type { EnrichedEmployeeTicket };
+export type { EnrichedEmployeeTicket, TicketUpdateDraftData };
 
 export type EmployeeTicketStatusScope = "open" | "resolved" | "all";
 export type CreateEmployeeTicketAffectedScope = "self" | "team" | "company";
@@ -44,6 +45,50 @@ export interface CreateEmployeeTicketParams extends CreateTicketDraftInput {
   employeeId: string;
   referenceDate?: Date;
 }
+
+export interface UpdateTicketDraftInput {
+  ticketCode: string;
+  additionalInfo: string;
+  reopen?: boolean;
+  priority?: ServiceTicketPriority;
+  priorityReason?: string;
+  affected?: CreateEmployeeTicketAffectedScope;
+  affectedLabel?: string;
+}
+
+export interface UpdateEmployeeTicketParams extends UpdateTicketDraftInput {
+  employeeId: string;
+  referenceDate?: Date;
+}
+
+export type TicketUpdateFailureCode =
+  | "not_found"
+  | "reopen_window_expired"
+  | "requires_reopen";
+
+export type PrepareTicketUpdateResult =
+  | {
+      ok: true;
+      draft: TicketUpdateDraftData;
+    }
+  | {
+      ok: false;
+      errorCode: TicketUpdateFailureCode;
+      message: string;
+    };
+
+export type UpdateEmployeeTicketResult =
+  | {
+      ok: true;
+      isReopen: boolean;
+      draft: TicketUpdateDraftData;
+      ticket: EnrichedEmployeeTicket;
+    }
+  | {
+      ok: false;
+      errorCode: TicketUpdateFailureCode;
+      message: string;
+    };
 
 export interface GetEmployeeTicketsParams {
   employeeId: string;
@@ -380,4 +425,186 @@ export async function createEmployeeTicket(
   targetStore.push(newTicket);
 
   return enrichTicket(newTicket, now);
+}
+
+/**
+ * Valida pertencimento e elegibilidade de atualização/reabertura de um chamado
+ * do funcionário autenticado e monta o rascunho para confirmação antes de gravar.
+ */
+export async function prepareTicketUpdateDraft(
+  params: UpdateEmployeeTicketParams,
+  source: readonly ServiceTicket[] = getTicketStore(),
+): Promise<PrepareTicketUpdateResult> {
+  const { employeeId, referenceDate } = params;
+  const normalizedCode = normalizeTicketCode(params.ticketCode);
+
+  const ticket = normalizedCode
+    ? source.find(
+        (item) =>
+          item.employeeId === employeeId &&
+          item.code.toUpperCase() === normalizedCode,
+      )
+    : undefined;
+
+  if (!ticket) {
+    return {
+      ok: false,
+      errorCode: "not_found",
+      message:
+        "Não encontrei esse chamado na conta do funcionário autenticado.",
+    };
+  }
+
+  let isReopen = false;
+  if (ticket.status === "resolved") {
+    const { canReopen, daysSinceResolved } = resolveReopenMetadata(
+      ticket,
+      referenceDate,
+    );
+
+    if (!canReopen) {
+      const daysText =
+        daysSinceResolved !== null
+          ? `há ${daysSinceResolved} dias`
+          : `há mais de ${REOPEN_WINDOW_DAYS} dias`;
+
+      return {
+        ok: false,
+        errorCode: "reopen_window_expired",
+        message: `O chamado ${ticket.code} foi resolvido ${daysText} e ultrapassou o limite de ${REOPEN_WINDOW_DAYS} dias para reabertura. É necessário abrir um novo chamado.`,
+      };
+    }
+
+    if (!params.reopen) {
+      return {
+        ok: false,
+        errorCode: "requires_reopen",
+        message: `O chamado ${ticket.code} está resolvido, mas ainda pode ser reaberto (dentro da janela de ${REOPEN_WINDOW_DAYS} dias). Reenvie com reopen: true para montar o rascunho de reabertura.`,
+      };
+    }
+
+    isReopen = true;
+  }
+
+  const nextPriority = params.priority ?? ticket.priority;
+  const priorityChanged = nextPriority !== ticket.priority;
+  const nextAffected = params.affected ?? ticket.affected;
+  const normalizedAffectedLabel =
+    params.affectedLabel?.trim() ||
+    (params.affected
+      ? DEFAULT_AFFECTED_LABELS[params.affected]
+      : ticket.affectedLabel);
+  const affectedChanged =
+    nextAffected !== ticket.affected ||
+    normalizedAffectedLabel !== ticket.affectedLabel;
+
+  const slaRule = SERVICE_DESK_SLA_RULES[nextPriority];
+  const typeInfo = SERVICE_TICKET_TYPES[ticket.type];
+
+  return {
+    ok: true,
+    draft: {
+      ticketCode: ticket.code,
+      type: ticket.type,
+      typeLabel: typeInfo.label,
+      title: ticket.title,
+      category: ticket.category,
+      isReopen,
+      currentStatusLabel: ticket.statusLabel,
+      nextStatusLabel: isReopen ? "Aguardando analista" : ticket.statusLabel,
+      additionalInfo: params.additionalInfo.trim(),
+      currentPriority: ticket.priority,
+      priority: nextPriority,
+      priorityChanged,
+      priorityLabel: PRIORITY_LABELS[nextPriority],
+      priorityReason: params.priorityReason?.trim() || null,
+      currentAffected: ticket.affected,
+      affected: nextAffected,
+      affectedLabel: normalizedAffectedLabel,
+      affectedChanged,
+      slaLabel: slaRule.slaLabel,
+      slaNote: formatSlaNote(nextPriority),
+      slaBusinessHoursOnly: slaRule.businessHoursOnly,
+    },
+  };
+}
+
+/**
+ * Atualiza (ou reabre, se resolvido há até 7 dias) um chamado pertencente
+ * exclusivamente ao funcionário autenticado na store em memória.
+ */
+export async function updateEmployeeTicket(
+  params: UpdateEmployeeTicketParams,
+  targetStore: ServiceTicket[] = getTicketStore(),
+): Promise<UpdateEmployeeTicketResult> {
+  const prepared = await prepareTicketUpdateDraft(params, targetStore);
+  if (!prepared.ok) {
+    return prepared;
+  }
+
+  const ticket = targetStore.find(
+    (item) =>
+      item.employeeId === params.employeeId &&
+      item.code === prepared.draft.ticketCode,
+  );
+
+  if (!ticket) {
+    return {
+      ok: false,
+      errorCode: "not_found",
+      message:
+        "Não encontrei esse chamado na conta do funcionário autenticado.",
+    };
+  }
+
+  const now = params.referenceDate ?? new Date();
+  const isoNow = now.toISOString();
+  const timeLabel = formatTimeLabel(now);
+  const numericSuffix = ticket.code.split("-")[1] ?? String(Date.now());
+
+  ticket.updates = [
+    ...ticket.updates,
+    {
+      id: `upd-${numericSuffix}-${ticket.updates.length + 1}`,
+      author: "employee",
+      message: prepared.draft.additionalInfo,
+      createdAt: isoNow,
+    },
+  ];
+  ticket.updatedAt = isoNow;
+  ticket.updatedAtLabel = "agora";
+  ticket.lastEventTime = timeLabel;
+
+  if (prepared.draft.priorityChanged) {
+    ticket.priority = prepared.draft.priority;
+    ticket.priorityLabel = prepared.draft.priorityLabel;
+    if (!ticket.isOverdue) {
+      ticket.slaDueLabel = prepared.draft.slaNote;
+    }
+  }
+
+  if (prepared.draft.affectedChanged) {
+    ticket.affected = prepared.draft.affected;
+    ticket.affectedLabel = prepared.draft.affectedLabel;
+  }
+
+  if (prepared.draft.isReopen) {
+    ticket.status = "waiting_analyst";
+    ticket.statusLabel = "Aguardando analista";
+    ticket.statusTone = "warning";
+    delete ticket.resolvedAt;
+    delete ticket.resolvedAtLabel;
+    ticket.isOverdue = false;
+    ticket.slaDueLabel = prepared.draft.slaNote;
+    ticket.lastEvent = "Chamado reaberto pelo funcionário via Nexo Assist";
+  } else {
+    ticket.lastEvent = "Complementado pelo funcionário via Nexo Assist";
+  }
+
+  return {
+    ok: true,
+    isReopen: prepared.draft.isReopen,
+    draft: prepared.draft,
+    ticket: enrichTicket(ticket, now),
+  };
 }
