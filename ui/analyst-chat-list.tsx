@@ -7,6 +7,7 @@ import type {
   Employee,
 } from "@/types/definitions";
 import { Search } from "lucide-react";
+import { useMemo } from "react";
 import { Streamdown } from "streamdown";
 
 const TAG_DOT_CLASSES: Record<ConversationTagTone, string> = {
@@ -70,6 +71,17 @@ export default function AnalystChatList({
     { id: "with_agent", label: "Com o agent", count: filterCounts.withAgent },
     { id: "mine", label: "Minhas", count: filterCounts.mine },
   ];
+
+  const sortedConversations = useMemo(
+    () =>
+      [...conversations].sort((a, b) => {
+        const conversationA = Date.parse(a.updatedAt);
+        const conversationB = Date.parse(b.updatedAt);
+
+        return conversationB - conversationA;
+      }),
+    [conversations],
+  );
 
   return (
     <section
@@ -155,7 +167,7 @@ export default function AnalystChatList({
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
-        {conversations.length === 0 ? (
+        {sortedConversations.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
             <p className="text-[14.5px] font-medium text-ink">
               Nenhuma conversa encontrada
@@ -166,14 +178,13 @@ export default function AnalystChatList({
             </p>
           </div>
         ) : (
-          conversations.map((conversation, index) => {
+          sortedConversations.map((conversation, index) => {
             const employee = employeesById[conversation.employeeId];
             if (!employee) return null;
 
             const isSelected = conversation.id === selectedConversationId;
             const hasUnread = conversation.unreadCount > 0;
-            const showDivider =
-              !isSelected && index < conversations.length - 1;
+            const showDivider = !isSelected && index < conversations.length - 1;
 
             return (
               <button
