@@ -1,26 +1,55 @@
 @import "tailwindcss";
-
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@source "../node_modules/streamdown/dist/*.js";
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --font-sans: var(--font-schibsted-grotesk);
+  --font-serif: var(--font-newsreader);
+  
+  /* Backgrounds & Surfaces */
+  --color-bg: #fcfcfc;
+  --color-desk: #f6f7f9;
+  --color-paper: #ffffff;
+  --color-surface: #ffffff;
+  --color-card: #f5f5f5;
+  --color-card-strong: #ededed;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+  /* Typography & Ink */
+  --color-fg: #0b0b0b;
+  --color-ink: #1b2431;
+  --color-ink-2: #3d4656;
+  --color-ink-3: #5b6472;
+  --color-muted: #636363;
+  --color-subtle: #8e8e8e;
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  /* Borders & Rules */
+  --color-border: rgb(11 11 11 / 0.08);
+  --color-border-strong: rgb(11 11 11 / 0.14);
+  --color-rule: #e6e8ec;
+
+  /* Primary & CTA */
+  --color-cta: #0062c4;
+  --color-primary: #0285f7;
+  --color-primary-hover: #0071d6;
+  --color-primary-soft: rgb(2 133 247 / 0.07);
+  --color-primary-text: #0069c7;
+
+  /* Danger */
+  --color-danger: #ee343b;
+  --color-danger-soft: rgb(238 52 59 / 0.07);
+  --color-danger-text: #c4161d;
+
+  /* Success */
+  --color-success: #00bd6c;
+  --color-success-soft: rgb(0 189 108 / 0.08);
+  --color-success-text: #00804a;
+
+  /* Warning */
+  --color-warning: #f5a500;
+  --color-warning-soft: rgb(245 165 0 / 0.09);
+  --color-warning-text: #946300;
+
+  /* Violet */
+  --color-violet: #a37aff;
+  --color-violet-soft: rgb(163 122 255 / 0.09);
+  --color-violet-text: #6b3fe0;
 }
