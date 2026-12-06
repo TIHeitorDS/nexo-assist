@@ -94,7 +94,7 @@ export const nexoAssit = new Agent({
 Contexto do funcionário autenticado nesta conversa (use essas informações diretamente sem precisar perguntar de novo, especialmente o sistema operacional ao avaliar artigos da central de ajuda):
 ${profileLines.join("\n")}`;
   },
-  model: "google/gemini-3.5-flash",
+  model: "openrouter/deepseek/deepseek-v4.1-flash-1017",
   tools: {
     getHelperTool,
     getEmployeeTicketsTool,

@@ -30,6 +30,13 @@ export interface CreateTicketSuspendPayload {
   message: string;
 }
 
+export type AskUserToolOutput =
+  | string
+  | {
+      content: string;
+      isError?: boolean;
+    };
+
 export interface SuspendedToolCallData {
   runId?: string;
   toolCallId?: string;
@@ -66,7 +73,7 @@ export type NexoUITools = {
   };
   askUserTool: {
     input: AskUserSuspendPayload;
-    output: string;
+    output: AskUserToolOutput;
   };
 };
 

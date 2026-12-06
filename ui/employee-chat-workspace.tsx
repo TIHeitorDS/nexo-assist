@@ -17,6 +17,7 @@ export default function EmployeeChatWorkspace() {
       transport: new DefaultChatTransport<NexoUIMessage>({
         api: "/api/chat",
         prepareSendMessagesRequest: ({ messages, body }) => {
+          const latestMessages = messages.slice(-1);
           const resume = body?.resume as
             | { runId: string; resumeData: unknown }
             | undefined;
@@ -24,14 +25,14 @@ export default function EmployeeChatWorkspace() {
           if (resume) {
             return {
               body: {
-                messages,
+                messages: latestMessages,
                 runId: resume.runId,
                 resumeData: resume.resumeData,
               },
             };
           }
 
-          return { body: { messages } };
+          return { body: { messages: latestMessages } };
         },
       }),
     },
@@ -65,6 +66,18 @@ export default function EmployeeChatWorkspace() {
   }, [router, setMessages]);
 
   const userMessageCount = messages.filter((m) => m.role === "user").length;
+  const isBusy = status === "submitted" || status === "streaming";
+
+  function handleSelectOption(label: string, runId?: string) {
+    if (runId) {
+      sendMessage(undefined, {
+        body: { resume: { runId, resumeData: label } },
+      });
+      return;
+    }
+
+    sendMessage({ text: label });
+  }
 
   function handleDraftDecision(
     decision: TicketDraftDecision,
@@ -73,45 +86,37 @@ export default function EmployeeChatWorkspace() {
   ) {
     const trimmedNotes = editNotes?.trim();
 
+    if (runId) {
+      const resumeData =
+        decision === "confirm"
+          ? { decision: "confirm" }
+          : decision === "cancel"
+            ? { decision: "cancel" }
+            : trimmedNotes
+              ? { decision: "edit", editNotes: trimmedNotes }
+              : { decision: "edit" };
+
+      sendMessage(undefined, {
+        body: { resume: { runId, resumeData } },
+      });
+      return;
+    }
+
     if (decision === "confirm") {
-      sendMessage(
-        { text: "Confirmar abertura do chamado" },
-        runId
-          ? { body: { resume: { runId, resumeData: { decision: "confirm" } } } }
-          : undefined,
-      );
+      sendMessage({ text: "Confirmar abertura do chamado" });
       return;
     }
 
     if (decision === "cancel") {
-      sendMessage(
-        { text: "Cancelar abertura do chamado" },
-        runId
-          ? { body: { resume: { runId, resumeData: { decision: "cancel" } } } }
-          : undefined,
-      );
+      sendMessage({ text: "Cancelar abertura do chamado" });
       return;
     }
 
-    sendMessage(
-      {
-        text: trimmedNotes
-          ? `Quero ajustar o rascunho: ${trimmedNotes}`
-          : "Quero editar os dados do rascunho",
-      },
-      runId
-        ? {
-            body: {
-              resume: {
-                runId,
-                resumeData: trimmedNotes
-                  ? { decision: "edit", editNotes: trimmedNotes }
-                  : { decision: "edit" },
-              },
-            },
-          }
-        : undefined,
-    );
+    sendMessage({
+      text: trimmedNotes
+        ? `Quero ajustar o rascunho: ${trimmedNotes}`
+        : "Quero editar os dados do rascunho",
+    });
   }
 
   return (
@@ -125,7 +130,11 @@ export default function EmployeeChatWorkspace() {
               className="size-1.75 shrink-0 rounded-full bg-success"
             />
             <span className="text-[12.5px] font-semibold text-success-text">
-              {status === "ready" ? "Assistente online" : "Respondendo…"}
+              {isBusy
+                ? "Respondendo…"
+                : status === "error"
+                  ? "Erro na resposta"
+                  : "Assistente online"}
             </span>
           </div>
         }
@@ -134,21 +143,14 @@ export default function EmployeeChatWorkspace() {
       <main className="flex min-h-0 flex-1 flex-col">
         <ChatMessageThread
           messages={messages}
-          disabled={status !== "ready"}
-          onSelectOption={(label, runId) =>
-            sendMessage(
-              { text: label },
-              runId
-                ? { body: { resume: { runId, resumeData: label } } }
-                : undefined,
-            )
-          }
+          disabled={isBusy}
+          onSelectOption={handleSelectOption}
           onDraftDecision={handleDraftDecision}
         />
 
         <ChatComposer
           messageCount={userMessageCount}
-          disabled={status !== "ready"}
+          disabled={isBusy}
           onSend={(text) => sendMessage({ text })}
         />
       </main>

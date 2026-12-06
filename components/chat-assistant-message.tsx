@@ -4,9 +4,18 @@ import ChatAskUserPrompt from "@/components/chat-ask-user-prompt";
 import ChatToolSteps from "@/components/chat-tool-steps";
 import TicketCard from "@/components/ticket-card";
 import TicketSelectorCard from "@/components/ticket-selector-card";
-import type { NexoUIMessage, SuspendedToolCallData } from "@/types/chat";
+import type {
+  NexoUIMessage,
+  NexoUIMessagePart,
+  SuspendedToolCallData,
+} from "@/types/chat";
 import type { TicketDraftDecision } from "@/types/definitions";
+import type { ReactNode } from "react";
 import { Streamdown } from "streamdown";
+
+type BubblePart =
+  | Extract<NexoUIMessagePart, { type: "text" }>
+  | Extract<NexoUIMessagePart, { type: "tool-askUserTool" }>;
 
 export default function ChatAssistantMessage({
   message,
@@ -32,142 +41,169 @@ export default function ChatAssistantMessage({
     }
   }
 
-  const hasAssistantBubble = message.parts.some(
-    (part) =>
-      (part.type === "text" && part.text.trim().length > 0) ||
-      (part.type === "tool-askUserTool" &&
+  const blocks: ReactNode[] = [];
+  const selectorCards: ReactNode[] = [];
+  let bubbleEntries: Array<{ part: BubblePart; index: number }> = [];
+
+  const flushBubble = (flushKey: string) => {
+    if (bubbleEntries.length === 0) return;
+
+    const entries = bubbleEntries;
+    bubbleEntries = [];
+
+    blocks.push(
+      <div
+        key={flushKey}
+        className="flex w-full max-w-150 flex-col gap-3 rounded-xl rounded-tl-sm border border-rule bg-paper px-4 py-3 text-[14.5px] leading-normal text-ink"
+      >
+        {entries.map(({ part, index }) => {
+          if (part.type === "text") {
+            return (
+              <Streamdown key={`${message.id}-${index}`}>
+                {part.text}
+              </Streamdown>
+            );
+          }
+
+          const runId = suspendedByToolCallId.get(part.toolCallId)?.runId;
+
+          return (
+            <ChatAskUserPrompt
+              key={`${message.id}-${index}`}
+              part={part}
+              disabled={disabled || !isLastMessage}
+              runId={runId}
+              onSelectOption={onSelectOption}
+            />
+          );
+        })}
+      </div>,
+    );
+  };
+
+  message.parts.forEach((part, index) => {
+    if (part.type === "step-start") {
+      flushBubble(`${message.id}-bubble-before-${index}`);
+      return;
+    }
+
+    if (part.type === "text") {
+      if (part.text.trim().length > 0) {
+        bubbleEntries.push({ part, index });
+      }
+      return;
+    }
+
+    if (part.type === "tool-askUserTool") {
+      if (
         (part.state === "input-available" ||
           part.state === "output-available") &&
-        Boolean(part.input.question)),
-  );
+        Boolean(part.input.question)
+      ) {
+        bubbleEntries.push({ part, index });
+      }
+      return;
+    }
+
+    if (
+      part.type === "tool-createTicketTool" &&
+      part.state === "output-available" &&
+      part.output.outcome === "created" &&
+      part.output.ticket
+    ) {
+      flushBubble(`${message.id}-bubble-before-created-${index}`);
+      blocks.push(
+        <TicketCard
+          key={`${message.id}-created-${index}`}
+          ticket={part.output.ticket}
+        />,
+      );
+      return;
+    }
+
+    if (
+      part.type === "tool-createTicketTool" &&
+      part.state === "input-available"
+    ) {
+      const suspended = suspendedByToolCallId.get(part.toolCallId);
+      const payload = suspended?.suspendPayload;
+      if (!payload || !("draft" in payload)) return;
+
+      flushBubble(`${message.id}-bubble-before-draft-${index}`);
+
+      const isPending = isLastMessage && !suspended.resumed;
+      const isActionable = isPending && !disabled;
+
+      blocks.push(
+        <TicketCard
+          key={`${message.id}-draft-${index}`}
+          draft={payload.draft}
+          draftState={isPending ? "pending" : "answered"}
+          disabled={!isActionable}
+          shortcutEnabled={isActionable}
+          onConfirm={() => onDraftDecision?.("confirm", suspended.runId)}
+          onEdit={(editNotes) =>
+            onDraftDecision?.("edit", suspended.runId, editNotes)
+          }
+          onCancel={() => onDraftDecision?.("cancel", suspended.runId)}
+        />,
+      );
+      return;
+    }
+
+    if (
+      part.type === "tool-getEmployeeTicketsTool" &&
+      part.state === "output-available" &&
+      part.output.display === "detail" &&
+      part.output.tickets[0]
+    ) {
+      flushBubble(`${message.id}-bubble-before-ticket-${index}`);
+      blocks.push(
+        <TicketCard
+          key={`${message.id}-ticket-${index}`}
+          ticket={part.output.tickets[0]}
+        />,
+      );
+      return;
+    }
+
+    if (
+      part.type === "tool-getEmployeeTicketsTool" &&
+      part.state === "output-available" &&
+      part.output.display === "selector" &&
+      part.output.tickets.length > 0
+    ) {
+      const tickets = part.output.tickets;
+
+      selectorCards.push(
+        <TicketSelectorCard
+          key={`${message.id}-selector-${index}`}
+          items={tickets.map((ticket) => ({
+            code: ticket.code,
+            title: ticket.title,
+            statusLabel: ticket.statusLabel,
+            statusTone: ticket.statusTone,
+            date: ticket.openedAt.split(",")[0] ?? ticket.openedAt,
+          }))}
+          disabled={disabled || !isLastMessage}
+          onSelect={(code) => {
+            const selected = tickets.find((ticket) => ticket.code === code);
+            if (!selected) return;
+
+            onSelectOption?.(`${selected.code} · ${selected.title}`);
+          }}
+        />,
+      );
+    }
+  });
+
+  flushBubble(`${message.id}-bubble-final`);
 
   return (
     <div className="flex w-full flex-col gap-1.5">
       <ChatToolSteps messageId={message.id} parts={message.parts} />
-
-      {message.parts.map((part, index) => {
-        if (
-          part.type === "tool-createTicketTool" &&
-          part.state === "output-available" &&
-          part.output.outcome === "created" &&
-          part.output.ticket
-        ) {
-          return (
-            <TicketCard
-              key={`${message.id}-created-${index}`}
-              ticket={part.output.ticket}
-            />
-          );
-        }
-
-        if (
-          part.type === "tool-getEmployeeTicketsTool" &&
-          part.state === "output-available" &&
-          part.output.display === "detail" &&
-          part.output.tickets[0]
-        ) {
-          return (
-            <TicketCard
-              key={`${message.id}-ticket-${index}`}
-              ticket={part.output.tickets[0]}
-            />
-          );
-        }
-
-        return null;
-      })}
-
-      {hasAssistantBubble && (
-        <div className="flex w-full max-w-150 flex-col gap-3 rounded-xl rounded-tl-sm border border-rule bg-paper px-4 py-3 text-[14.5px] leading-normal text-ink">
-          {message.parts.map((part, index) => {
-            if (part.type === "text") {
-              if (part.text.trim().length === 0) return null;
-
-              return (
-                <Streamdown key={`${message.id}-${index}`}>
-                  {part.text}
-                </Streamdown>
-              );
-            }
-
-            if (part.type === "tool-askUserTool") {
-              const runId = suspendedByToolCallId.get(part.toolCallId)?.runId;
-
-              return (
-                <ChatAskUserPrompt
-                  key={`${message.id}-${index}`}
-                  part={part}
-                  disabled={disabled || !isLastMessage}
-                  runId={runId}
-                  onSelectOption={onSelectOption}
-                />
-              );
-            }
-
-            return null;
-          })}
-        </div>
-      )}
-
-      {message.parts.map((part, index) => {
-        if (
-          part.type === "tool-createTicketTool" &&
-          part.state === "input-available"
-        ) {
-          const suspended = suspendedByToolCallId.get(part.toolCallId);
-          const payload = suspended?.suspendPayload;
-          if (!payload || !("draft" in payload)) return null;
-
-          const isPending = isLastMessage && !suspended.resumed;
-          const isActionable = isPending && !disabled;
-
-          return (
-            <TicketCard
-              key={`${message.id}-draft-${index}`}
-              draft={payload.draft}
-              draftState={isPending ? "pending" : "answered"}
-              disabled={!isActionable}
-              shortcutEnabled={isActionable}
-              onConfirm={() => onDraftDecision?.("confirm", suspended.runId)}
-              onEdit={(editNotes) =>
-                onDraftDecision?.("edit", suspended.runId, editNotes)
-              }
-              onCancel={() => onDraftDecision?.("cancel", suspended.runId)}
-            />
-          );
-        }
-
-        if (
-          part.type === "tool-getEmployeeTicketsTool" &&
-          part.state === "output-available" &&
-          part.output.display === "selector" &&
-          part.output.tickets.length > 0
-        ) {
-          const tickets = part.output.tickets;
-
-          return (
-            <TicketSelectorCard
-              key={`${message.id}-selector-${index}`}
-              items={tickets.map((ticket) => ({
-                code: ticket.code,
-                title: ticket.title,
-                statusLabel: ticket.statusLabel,
-                statusTone: ticket.statusTone,
-                date: ticket.openedAt.split(",")[0] ?? ticket.openedAt,
-              }))}
-              disabled={disabled || !isLastMessage}
-              onSelect={(code) => {
-                const selected = tickets.find((ticket) => ticket.code === code);
-                if (!selected) return;
-
-                onSelectOption?.(`${selected.code} · ${selected.title}`);
-              }}
-            />
-          );
-        }
-
-        return null;
-      })}
+      {blocks}
+      {selectorCards}
     </div>
   );
 }

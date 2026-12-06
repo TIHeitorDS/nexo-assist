@@ -1,8 +1,33 @@
 "use client";
 
-import type { NexoUIMessagePart } from "@/types/chat";
+import type { AskUserToolOutput, NexoUIMessagePart } from "@/types/chat";
 
 type AskUserToolPart = Extract<NexoUIMessagePart, { type: "tool-askUserTool" }>;
+
+function extractAskUserAnswer(output: AskUserToolOutput): string {
+  const raw = typeof output === "string" ? output : output?.content;
+  if (typeof raw !== "string") return "";
+
+  return raw.replace(/^User answered:\s*/i, "").trim();
+}
+
+function isOptionSelected(
+  output: AskUserToolOutput,
+  label: string,
+  selectionMode?: "single_select" | "multi_select",
+): boolean {
+  const answer = extractAskUserAnswer(output);
+  if (!answer) return false;
+
+  if (selectionMode === "multi_select") {
+    return answer
+      .split(",")
+      .map((item) => item.trim())
+      .includes(label);
+  }
+
+  return answer === label;
+}
 
 export default function ChatAskUserPrompt({
   part,
@@ -42,7 +67,7 @@ export default function ChatAskUserPrompt({
   }
 
   if (part.state === "output-available") {
-    const { question, options } = part.input;
+    const { question, options, selectionMode } = part.input;
     if (!question) return null;
 
     return (
@@ -51,7 +76,11 @@ export default function ChatAskUserPrompt({
         {options && (
           <div className="flex flex-wrap gap-1.5">
             {options.map((option) => {
-              const selected = part.output === option.label;
+              const selected = isOptionSelected(
+                part.output,
+                option.label,
+                selectionMode,
+              );
 
               return (
                 <button
