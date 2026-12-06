@@ -1,5 +1,13 @@
+"use client";
+
+import {
+  CONFIDENCE_META,
+  DecisionDetailsPanel,
+} from "@/components/chat-decision-inspector";
+import { extractDecisionFromParts } from "@/lib/agent-decisions";
 import type { NexoUIMessagePart } from "@/types/chat";
-import { AlertCircle, Check, Loader2 } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { useId, useState } from "react";
 
 interface ToolStepItem {
   key: string;
@@ -359,14 +367,63 @@ export default function ChatToolSteps({
   messageId: string;
   parts: NexoUIMessagePart[];
 }) {
+  const [isDecisionOpen, setIsDecisionOpen] = useState(false);
+  const panelId = useId();
   const steps = toToolStepItems(messageId, parts);
+  const { decision, isSynthesized, toolTraces } = extractDecisionFromParts(
+    messageId,
+    parts,
+  );
+
+  const confidenceMeta = decision
+    ? CONFIDENCE_META[decision.confidenceLevel]
+    : null;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
-      <span className="font-semibold text-ink">Nexo Assist</span>
-      {steps.map(({ key, tone, label }) => (
-        <ToolStepBadge key={key} tone={tone} label={label} />
-      ))}
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
+        <span className="font-semibold text-ink">Nexo Assist</span>
+        {steps.map(({ key, tone, label }) => (
+          <ToolStepBadge key={key} tone={tone} label={label} />
+        ))}
+
+        {decision && confidenceMeta && (
+          <button
+            type="button"
+            aria-expanded={isDecisionOpen}
+            aria-controls={panelId}
+            onClick={() => setIsDecisionOpen((current) => !current)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rule bg-paper px-2.25 py-0.5 text-[11.5px] font-medium text-ink-2 transition-colors hover:bg-desk"
+          >
+            <span
+              aria-hidden="true"
+              className={`size-1.5 shrink-0 rounded-full ${confidenceMeta.dotClass}`}
+            />
+            <span>
+              {isSynthesized
+                ? isDecisionOpen
+                  ? "Ocultar detalhes"
+                  : "Ver detalhes"
+                : `${decision.confidencePercent}% · ${isDecisionOpen ? "Ocultar decisão" : "Ver decisão"}`}
+            </span>
+            {isDecisionOpen ? (
+              <ChevronUp aria-hidden="true" className="size-3 text-ink-3" />
+            ) : (
+              <ChevronDown aria-hidden="true" className="size-3 text-ink-3" />
+            )}
+          </button>
+        )}
+      </div>
+
+      {isDecisionOpen && decision && (
+        <div id={panelId}>
+          <DecisionDetailsPanel
+            decision={decision}
+            isSynthesized={isSynthesized}
+            toolTraces={toolTraces}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,8 @@ import type {
   UpdateTicketDraftInput,
 } from "@/lib/tickets-service";
 import type {
+  AgentDecisionIntent,
+  AgentDecisionRecord,
   ConversationMode,
   HelpCenterArticle,
   ServiceTicketCategory,
@@ -126,6 +128,17 @@ export type NexoUITools = {
   askUserTool: {
     input: AskUserSuspendPayload;
     output: AskUserToolOutput;
+  };
+  recordDecisionTool: {
+    input: {
+      intent: AgentDecisionIntent;
+      understood: string;
+      actionTaken: string;
+      confidence: number;
+      rationale: string;
+      rulesApplied?: string[];
+    };
+    output: AgentDecisionRecord;
   };
 };
 

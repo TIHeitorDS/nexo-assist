@@ -1,5 +1,6 @@
 "use client";
 
+import { CompactDecisionToggle } from "@/components/chat-decision-inspector";
 import {
   Conversation,
   ConversationContent,
@@ -352,6 +353,10 @@ export default function AnalystConversationPane({
                     )}
                   </span>
                 </div>
+
+                {!isHumanAnalyst && message.decision && (
+                  <CompactDecisionToggle decision={message.decision} />
+                )}
               </div>
             );
           })}

@@ -49,7 +49,7 @@ export const updateTicketTool = createTool({
     priority: ticketPrioritySchema
       .optional()
       .describe(
-        "Nova prioridade conforme Anexo A. Preencha SOMENTE se a nova informação alterar impacto ou urgência em relação à prioridade atual.",
+        "Nova prioridade conforme política de SLA do service desk. Preencha SOMENTE se a nova informação alterar impacto ou urgência em relação à prioridade atual.",
       ),
     priorityReason: z
       .string()

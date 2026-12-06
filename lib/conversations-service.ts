@@ -5,6 +5,7 @@ import {
   EMPLOYEES_BY_ID,
   findAnalystById,
 } from "@/data/employees-data";
+import { extractDecisionFromMastraParts } from "@/lib/agent-decisions";
 import type { NexoMessageMetadata, NexoUIMessage } from "@/types/chat";
 import type {
   AnalystChatMessage,
@@ -192,7 +193,9 @@ function isValidHandoffReason(value: unknown): value is HandoffReason {
   );
 }
 
-function isTicketCode(value: unknown): value is `${ServiceTicketType}-${number}` {
+function isTicketCode(
+  value: unknown,
+): value is `${ServiceTicketType}-${number}` {
   return typeof value === "string" && /^(INC|REQ)-\d+$/.test(value);
 }
 
@@ -581,6 +584,8 @@ function mastraMessagesToHistorical(
         continue;
       }
 
+      const decision = extractDecisionFromMastraParts(msg.content?.parts);
+
       converted.push({
         id: msg.id,
         role: "agent",
@@ -588,6 +593,7 @@ function mastraMessagesToHistorical(
         badgeLabel: metadata?.badgeLabel ?? "IA",
         text,
         createdAt,
+        ...(decision ? { decision } : {}),
       });
     }
   }
@@ -654,6 +660,7 @@ function historicalMessagesToAnalystView(
       text: msg.text,
       time,
       read: true,
+      ...(msg.decision ? { decision: msg.decision } : {}),
     });
   }
 
@@ -770,7 +777,9 @@ function toAnalystConversationView(
       : lastMeta.updatedAt;
 
   const lastMessageDate =
-    messages.length > 0 ? messages[messages.length - 1].createdAt : latestTimestamp;
+    messages.length > 0
+      ? messages[messages.length - 1].createdAt
+      : latestTimestamp;
 
   const assignedAnalyst = state.assignedAnalystId
     ? findAnalystById(state.assignedAnalystId)
@@ -781,13 +790,15 @@ function toAnalystConversationView(
     employeeId: record.employeeId,
     ticketCode: state.ticketCode ?? undefined,
     mode: state.mode,
-    assignedAnalystId: assignedAnalyst?.id ?? state.assignedAnalystId ?? undefined,
+    assignedAnalystId:
+      assignedAnalyst?.id ?? state.assignedAnalystId ?? undefined,
     assignedAnalystName:
       assignedAnalyst?.name ?? state.assignedAnalystName ?? undefined,
     assignedTeam: assignedAnalyst?.team ?? state.assignedTeam ?? undefined,
     lastMessagePreview: lastMeta.preview,
     lastMessageTime:
-      lastMeta.time || (latestTimestamp ? formatTimeLabel(latestTimestamp) : ""),
+      lastMeta.time ||
+      (latestTimestamp ? formatTimeLabel(latestTimestamp) : ""),
     unreadCount: record.unreadCount,
     tagDotTone,
     tagLabel,
@@ -1165,8 +1176,7 @@ export async function assumeConversation(params: {
   analyst: AnalystProfile;
 }): Promise<AnalystConversation> {
   const { employeeId } = params;
-  const verifiedAnalyst =
-    findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
+  const verifiedAnalyst = findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
   const currentState = await getConversationState(employeeId);
   const localRecord = getOrCreateLocalConversation(employeeId);
   const { threadId } = getEmployeeThreadScope(employeeId);
@@ -1229,8 +1239,7 @@ export async function sendAnalystMessage(params: {
   analyst: AnalystProfile;
   text: string;
 }): Promise<
-  | { ok: true; conversation: AnalystConversation }
-  | { ok: false; error: string }
+  { ok: true; conversation: AnalystConversation } | { ok: false; error: string }
 > {
   const { employeeId } = params;
   const trimmed = params.text.trim();
@@ -1238,8 +1247,7 @@ export async function sendAnalystMessage(params: {
     return { ok: false, error: "Informe uma mensagem para enviar." };
   }
 
-  const verifiedAnalyst =
-    findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
+  const verifiedAnalyst = findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
   const currentState = await getConversationState(employeeId);
 
   if (currentState.mode !== "assumed_by_analyst") {
@@ -1313,8 +1321,7 @@ export async function returnConversationToAgent(params: {
   analyst: AnalystProfile;
 }): Promise<AnalystConversation> {
   const { employeeId } = params;
-  const verifiedAnalyst =
-    findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
+  const verifiedAnalyst = findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
   const currentState = await getConversationState(employeeId);
   const localRecord = getOrCreateLocalConversation(employeeId);
   const { threadId } = getEmployeeThreadScope(employeeId);
@@ -1380,8 +1387,7 @@ export async function finishConversation(params: {
   analyst: AnalystProfile;
 }): Promise<AnalystConversation> {
   const { employeeId } = params;
-  const verifiedAnalyst =
-    findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
+  const verifiedAnalyst = findAnalystById(params.analyst.id) ?? CURRENT_ANALYST;
   const currentState = await getConversationState(employeeId);
   const localRecord = getOrCreateLocalConversation(employeeId);
   const { threadId } = getEmployeeThreadScope(employeeId);

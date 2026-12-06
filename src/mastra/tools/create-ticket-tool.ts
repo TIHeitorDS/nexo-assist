@@ -48,7 +48,7 @@ export const createTicketTool = createTool({
       "Categoria oficial do service desk.",
     ),
     priority: ticketPrioritySchema.describe(
-      "Prioridade conforme Anexo A: 'critical' (1h, algo parado para equipe ou empresa), 'high' (4h úteis, impede pessoa de trabalhar ou compromisso no mesmo dia), 'medium' (3 dias úteis, atrapalha mas há alternativa), 'low' (5 dias úteis, pedidos e melhorias sem urgência).",
+      "Prioridade conforme política de SLA do service desk: 'critical' (1h, algo parado para equipe ou empresa), 'high' (4h úteis, impede pessoa de trabalhar ou compromisso no mesmo dia), 'medium' (3 dias úteis, atrapalha mas há alternativa), 'low' (5 dias úteis, pedidos e melhorias sem urgência).",
     ),
     affected: ticketCreationAffectedScopeSchema.describe(
       "Quem está sendo afetado: 'self' (somente o solicitante), 'team' (uma equipe) ou 'company' (toda a empresa).",

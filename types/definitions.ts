@@ -190,7 +190,7 @@ export interface AnalystProfile {
   available: boolean;
 }
 
-// Service Desk Tickets (Anexo A)
+// Service Desk Tickets
 export type ServiceTicketType = "INC" | "REQ";
 
 export type ServiceTicketCategory =
@@ -301,6 +301,34 @@ export interface HelpCenterArticle {
   updatedAt: string;
 }
 
+// Agent Decision Visibility
+export type AgentDecisionIntent =
+  | "help_center_answer"
+  | "check_ticket_status"
+  | "open_ticket_draft"
+  | "confirm_ticket_open"
+  | "update_ticket_draft"
+  | "reopen_ticket_draft"
+  | "collect_information"
+  | "transfer_to_analyst"
+  | "redirect_out_of_scope"
+  | "general_assistance";
+
+export type AgentConfidenceLevel = "high" | "medium" | "low";
+
+export interface AgentDecisionRecord {
+  intent: AgentDecisionIntent;
+  intentLabel: string;
+  understood: string;
+  actionTaken: string;
+  confidence: number;
+  confidencePercent: number;
+  confidenceLevel: AgentConfidenceLevel;
+  rationale: string;
+  rulesApplied: readonly string[];
+  recordedAt: string;
+}
+
 // Analyst Conversations
 export type ConversationFilter =
   | "all"
@@ -375,6 +403,7 @@ export type HistoricalConversationMessage =
       badgeLabel: string;
       text: string;
       createdAt: string;
+      decision?: AgentDecisionRecord;
     }
   | {
       id: string;
@@ -427,6 +456,7 @@ export type AnalystChatMessage =
       text: string;
       time: string;
       read?: boolean;
+      decision?: AgentDecisionRecord;
     }
   | {
       id: string;

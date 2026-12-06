@@ -186,7 +186,7 @@ export const SERVICE_TICKETS: readonly ServiceTicket[] = [
     ],
   },
 
-  // Carla Mendes (1 requisição urgente + INC-20150 do Anexo B resolvido há 4 dias + 1 resolvido há 2 dias)
+  // Carla Mendes (1 requisição urgente + INC-20150 resolvido há 4 dias + 1 resolvido há 2 dias)
   {
     code: "REQ-10512",
     employeeId: "emp-carla-mendes",
