@@ -95,7 +95,12 @@ Contexto do funcionário autenticado nesta conversa (use essas informações dir
 ${profileLines.join("\n")}`;
   },
   model: "google/gemini-3.5-flash",
-  tools: { getHelperTool, getEmployeeTicketsTool, createTicketTool, askUserTool },
+  tools: {
+    getHelperTool,
+    getEmployeeTicketsTool,
+    createTicketTool,
+    askUserTool,
+  },
   memory: new Memory(),
   defaultOptions: {
     autoResumeSuspendedTools: true,
