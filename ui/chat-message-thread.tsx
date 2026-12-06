@@ -2,11 +2,18 @@
 
 import ChatAssistantMessage from "@/components/chat-assistant-message";
 import ChatUserMessage from "@/components/chat-user-message";
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from "@/components/conversation";
 import type { NexoUIMessage } from "@/types/chat";
 import type {
   ConversationMode,
   TicketDraftDecision,
 } from "@/types/definitions";
+import { useEffect, useRef } from "react";
+import type { StickToBottomContext } from "use-stick-to-bottom";
 
 export default function ChatMessageThread({
   messages,
@@ -25,12 +32,25 @@ export default function ChatMessageThread({
     editNotes?: string,
   ) => void;
 }) {
+  const scrollContextRef = useRef<StickToBottomContext | null>(null);
+  const prevDisabledRef = useRef(disabled);
+
+  useEffect(() => {
+    if (!prevDisabledRef.current && disabled) {
+      void scrollContextRef.current?.scrollToBottom();
+    }
+    prevDisabledRef.current = disabled;
+  }, [disabled]);
+
   return (
-    <section
+    <Conversation
+      contextRef={scrollContextRef}
       aria-label="Histórico da conversa"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-7 pb-4 lg:px-10"
     >
-      <div className="mx-auto mt-auto flex w-full max-w-202 flex-col gap-5">
+      <ConversationContent
+        scrollClassName="px-6 pt-7 pb-4 lg:px-10"
+        className="mx-auto mt-auto flex w-full max-w-202 flex-col gap-5"
+      >
         {messages.map((message, messageIndex) => {
           if (message.role === "user") {
             return <ChatUserMessage key={message.id} message={message} />;
@@ -48,7 +68,9 @@ export default function ChatMessageThread({
             />
           );
         })}
-      </div>
-    </section>
+      </ConversationContent>
+
+      <ConversationScrollButton />
+    </Conversation>
   );
 }

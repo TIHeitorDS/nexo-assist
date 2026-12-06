@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from "@/components/conversation";
 import type {
   AnalystConversation,
   Employee,
@@ -18,8 +23,9 @@ import {
   Search,
   SendHorizontal,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Streamdown } from "streamdown";
+import type { StickToBottomContext } from "use-stick-to-bottom";
 
 const HANDOFF_REASON_LABELS: Record<HandoffReason, string> = {
   employee_requested: "Solicitação do funcionário",
@@ -51,6 +57,7 @@ export default function AnalystConversationPane({
   onFinishConversation,
   onSendMessage,
 }: AnalystConversationPaneProps) {
+  const scrollContextRef = useRef<StickToBottomContext | null>(null);
   const [draft, setDraft] = useState("");
   const [showMessageSearch, setShowMessageSearch] = useState(false);
   const [messageQuery, setMessageQuery] = useState("");
@@ -77,6 +84,7 @@ export default function AnalystConversationPane({
     if (!trimmed) return;
     onSendMessage(conversation.id, trimmed);
     setDraft("");
+    void scrollContextRef.current?.scrollToBottom();
   }
 
   return (
@@ -238,11 +246,14 @@ export default function AnalystConversationPane({
         </div>
       )}
 
-      <section
+      <Conversation
+        contextRef={scrollContextRef}
         aria-label="Mensagens da conversa"
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-10 pt-5 pb-4"
       >
-        <div className="mt-auto flex w-full flex-col">
+        <ConversationContent
+          scrollClassName="px-10 pt-5 pb-4"
+          className="mt-auto flex w-full flex-col"
+        >
           <div className="flex w-full items-center justify-center pb-1">
             <span className="rounded-full bg-white/80 px-2.5 py-1 text-[12px] font-medium text-ink-3">
               {conversation.dayLabel}
@@ -344,8 +355,10 @@ export default function AnalystConversationPane({
               </div>
             );
           })}
-        </div>
-      </section>
+        </ConversationContent>
+
+        {!normalizedMessageQuery && <ConversationScrollButton />}
+      </Conversation>
 
       <footer className="flex shrink-0 flex-col gap-2.5 border-t border-rule bg-paper px-5 pt-3 pb-3.5">
         {isAssumed ? (
