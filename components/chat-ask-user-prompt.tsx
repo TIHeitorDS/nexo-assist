@@ -1,35 +1,30 @@
 "use client";
 
-import type { AskUserSuspendPayload } from "@mastra/core/tools";
-import type { ToolUIPart } from "ai";
+import type { NexoUIMessagePart } from "@/types/chat";
+
+type AskUserToolPart = Extract<NexoUIMessagePart, { type: "tool-askUserTool" }>;
 
 export default function ChatAskUserPrompt({
   part,
-  delegatedToSelector = false,
   disabled = false,
   runId,
   onSelectOption,
 }: {
-  part: ToolUIPart;
-  delegatedToSelector?: boolean;
+  part: AskUserToolPart;
   disabled?: boolean;
   runId?: string;
   onSelectOption?: (label: string, runId?: string) => void;
 }) {
-  const input = part.input as AskUserSuspendPayload | undefined;
-  if (!input?.question) return null;
-
-  if (delegatedToSelector) {
-    return <p className="font-semibold text-ink">{input.question}</p>;
-  }
-
   if (part.state === "input-available") {
+    const { question, options } = part.input;
+    if (!question) return null;
+
     return (
       <div className="flex flex-col gap-3">
-        <p className="font-semibold text-ink">{input.question}</p>
-        {input.options && (
+        <p className="font-semibold text-ink">{question}</p>
+        {options && (
           <div className="flex flex-wrap gap-1.5">
-            {input.options.map((option) => (
+            {options.map((option) => (
               <button
                 key={option.label}
                 type="button"
@@ -47,12 +42,15 @@ export default function ChatAskUserPrompt({
   }
 
   if (part.state === "output-available") {
+    const { question, options } = part.input;
+    if (!question) return null;
+
     return (
       <div className="flex flex-col gap-3">
-        <p className="font-semibold text-ink">{input.question}</p>
-        {input.options && (
+        <p className="font-semibold text-ink">{question}</p>
+        {options && (
           <div className="flex flex-wrap gap-1.5">
-            {input.options.map((option) => {
+            {options.map((option) => {
               const selected = part.output === option.label;
 
               return (

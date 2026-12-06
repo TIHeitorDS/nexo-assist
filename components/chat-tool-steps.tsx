@@ -1,12 +1,4 @@
-import {
-  type EmployeeTicketsToolInput,
-  type SuspendedToolPartData,
-  isCreateTicketResult,
-  isEmployeeTicketsResult,
-  isNamedToolPart,
-  normalizeTicketCode,
-} from "@/lib/chat-message-parts";
-import type { UIMessage } from "ai";
+import type { NexoUIMessagePart } from "@/types/chat";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 
 interface ToolStepItem {
@@ -16,24 +8,24 @@ interface ToolStepItem {
 }
 
 function hasSuspendedPartForToolCall(
-  parts: UIMessage["parts"],
+  parts: NexoUIMessagePart[],
   toolCallId: string,
 ): boolean {
-  return parts.some((part) => {
-    if (part.type !== "data-tool-call-suspended") return false;
-    const data = (part as { data?: SuspendedToolPartData }).data;
-    return data?.toolCallId === toolCallId;
-  });
+  return parts.some(
+    (part) =>
+      part.type === "data-tool-call-suspended" &&
+      part.data.toolCallId === toolCallId,
+  );
 }
 
 function toToolStepItems(
   messageId: string,
-  parts: UIMessage["parts"],
+  parts: NexoUIMessagePart[],
 ): ToolStepItem[] {
   const items: ToolStepItem[] = [];
 
   parts.forEach((part, index) => {
-    if (isNamedToolPart(part, "tool-getHelperTool")) {
+    if (part.type === "tool-getHelperTool") {
       if (
         part.state === "input-streaming" ||
         part.state === "input-available"
@@ -59,15 +51,8 @@ function toToolStepItems(
       return;
     }
 
-    if (isNamedToolPart(part, "tool-getEmployeeTicketsTool")) {
-      const input = part.input as EmployeeTicketsToolInput | undefined;
-      const output =
-        part.state === "output-available" &&
-        isEmployeeTicketsResult(part.output)
-          ? part.output
-          : null;
-      const ticketCode =
-        output?.filters.ticketCode ?? normalizeTicketCode(input?.ticketCode);
+    if (part.type === "tool-getEmployeeTicketsTool") {
+      const inputCode = part.input?.ticketCode?.trim().toUpperCase() || null;
 
       if (
         part.state === "input-streaming" ||
@@ -76,11 +61,13 @@ function toToolStepItems(
         items.push({
           key: `${messageId}-${index}`,
           tone: "loading",
-          label: ticketCode
-            ? `consultando o ${ticketCode}…`
+          label: inputCode
+            ? `consultando o ${inputCode}…`
             : "consultando seus chamados…",
         });
       } else if (part.state === "output-available") {
+        const ticketCode = part.output.filters.ticketCode ?? inputCode;
+
         items.push({
           key: `${messageId}-${index}`,
           tone: "done",
@@ -89,7 +76,7 @@ function toToolStepItems(
             : "consultou seus chamados",
         });
 
-        if (ticketCode && output?.requestedCodeFound) {
+        if (ticketCode && part.output.requestedCodeFound) {
           items.push({
             key: `${messageId}-${index}-sla`,
             tone: "done",
@@ -100,19 +87,17 @@ function toToolStepItems(
         items.push({
           key: `${messageId}-${index}`,
           tone: "error",
-          label: ticketCode
-            ? `erro ao consultar o ${ticketCode}`
+          label: inputCode
+            ? `erro ao consultar o ${inputCode}`
             : "erro ao consultar seus chamados",
         });
       }
       return;
     }
 
-    if (isNamedToolPart(part, "tool-createTicketTool")) {
+    if (part.type === "tool-createTicketTool") {
       if (part.state === "output-available") {
-        const output = isCreateTicketResult(part.output) ? part.output : null;
-
-        if (output?.outcome === "created" && output.ticket) {
+        if (part.output.outcome === "created" && part.output.ticket) {
           items.push({
             key: `${messageId}-${index}-priority`,
             tone: "done",
@@ -121,15 +106,15 @@ function toToolStepItems(
           items.push({
             key: `${messageId}-${index}`,
             tone: "done",
-            label: `abriu o chamado ${output.ticket.code}`,
+            label: `abriu o chamado ${part.output.ticket.code}`,
           });
-        } else if (output?.outcome === "edit_requested") {
+        } else if (part.output.outcome === "edit_requested") {
           items.push({
             key: `${messageId}-${index}`,
             tone: "done",
             label: "solicitou ajuste no rascunho",
           });
-        } else if (output?.outcome === "cancelled") {
+        } else if (part.output.outcome === "cancelled") {
           items.push({
             key: `${messageId}-${index}`,
             tone: "done",
@@ -219,7 +204,7 @@ export default function ChatToolSteps({
   parts,
 }: {
   messageId: string;
-  parts: UIMessage["parts"];
+  parts: NexoUIMessagePart[];
 }) {
   const steps = toToolStepItems(messageId, parts);
 

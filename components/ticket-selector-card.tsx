@@ -1,7 +1,10 @@
+"use client";
+
 import type {
   TicketSelectorCardProps,
   TicketTone,
 } from "@/types/definitions";
+import { useState } from "react";
 
 const STATUS_DOT_CLASSES: Record<TicketTone, string> = {
   warning: "bg-warning",
@@ -16,6 +19,9 @@ export default function TicketSelectorCard({
   disabled = false,
   onSelect,
 }: TicketSelectorCardProps) {
+  const [clickedCode, setClickedCode] = useState<string | null>(null);
+  const activeCode = selectedCode ?? clickedCode;
+
   return (
     <div
       role="radiogroup"
@@ -32,9 +38,7 @@ export default function TicketSelectorCard({
             date,
             selected = false,
           }) => {
-            const isSelected = selectedCode
-              ? selectedCode === code
-              : selected;
+            const isSelected = activeCode ? activeCode === code : selected;
 
             return (
               <button
@@ -43,7 +47,10 @@ export default function TicketSelectorCard({
                 role="radio"
                 aria-checked={isSelected}
                 disabled={disabled}
-                onClick={() => onSelect?.(code)}
+                onClick={() => {
+                  setClickedCode(code);
+                  onSelect?.(code);
+                }}
                 className={`flex h-11.5 w-full items-center gap-3.5 px-4 text-left transition-colors ${
                   disabled ? "cursor-default" : "cursor-pointer"
                 } ${

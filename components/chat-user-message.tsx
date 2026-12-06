@@ -1,6 +1,10 @@
-import type { UIMessage } from "ai";
+import type { NexoUIMessage } from "@/types/chat";
 
-export default function ChatUserMessage({ message }: { message: UIMessage }) {
+export default function ChatUserMessage({
+  message,
+}: {
+  message: NexoUIMessage;
+}) {
   return (
     <div className="flex w-full justify-end">
       {message.parts.map((part, index) => {

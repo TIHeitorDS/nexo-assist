@@ -57,7 +57,12 @@ export interface EmployeeTopBarProps {
 
 // Tickets
 export type TicketTone = "warning" | "primary" | "success" | "neutral";
-export type TicketDraftState = "pending" | "confirmed" | "edited" | "cancelled";
+export type TicketDraftState =
+  | "pending"
+  | "answered"
+  | "confirmed"
+  | "edited"
+  | "cancelled";
 export type TicketDraftDecision = "confirm" | "edit" | "cancel";
 
 export interface TicketCardField {

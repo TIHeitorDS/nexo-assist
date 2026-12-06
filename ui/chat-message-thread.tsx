@@ -2,8 +2,8 @@
 
 import ChatAssistantMessage from "@/components/chat-assistant-message";
 import ChatUserMessage from "@/components/chat-user-message";
+import type { NexoUIMessage } from "@/types/chat";
 import type { TicketDraftDecision } from "@/types/definitions";
-import type { UIMessage } from "ai";
 
 export default function ChatMessageThread({
   messages,
@@ -11,7 +11,7 @@ export default function ChatMessageThread({
   onSelectOption,
   onDraftDecision,
 }: {
-  messages: UIMessage[];
+  messages: NexoUIMessage[];
   disabled?: boolean;
   onSelectOption?: (label: string, runId?: string) => void;
   onDraftDecision?: (
@@ -35,7 +35,6 @@ export default function ChatMessageThread({
             <ChatAssistantMessage
               key={message.id}
               message={message}
-              laterMessages={messages.slice(messageIndex + 1)}
               isLastMessage={messageIndex === messages.length - 1}
               disabled={disabled}
               onSelectOption={onSelectOption}

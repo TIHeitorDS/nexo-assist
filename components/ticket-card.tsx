@@ -40,6 +40,7 @@ const DRAFT_STATUS_META: Record<
   { label: string; tone: TicketTone }
 > = {
   pending: { label: "Aguardando confirmação", tone: "warning" },
+  answered: { label: "Respondido", tone: "neutral" },
   confirmed: { label: "Confirmado", tone: "success" },
   edited: { label: "Ajuste solicitado", tone: "neutral" },
   cancelled: { label: "Cancelado", tone: "neutral" },
@@ -134,7 +135,10 @@ function buildDraftModel(
       },
     ],
     showConfirmationActions: draftState === "pending",
-    isCancelled: draftState === "cancelled" || draftState === "edited",
+    isCancelled:
+      draftState === "answered" ||
+      draftState === "cancelled" ||
+      draftState === "edited",
   };
 }
 

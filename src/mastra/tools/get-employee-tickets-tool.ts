@@ -33,6 +33,12 @@ export const getEmployeeTicketsTool = createTool({
       .describe(
         "Categoria oficial do service desk para filtrar os chamados. Omita para considerar todas as categorias.",
       ),
+    purpose: z
+      .enum(["background_check", "show_to_user"])
+      .optional()
+      .describe(
+        "Use 'background_check' ao consultar chamados nos bastidores (ex.: checar duplicidade ou reabertura antes de abrir chamado, sem exibir card). Use 'show_to_user' quando o funcionário pediu para ver/listar seus chamados ou citou um código específico.",
+      ),
   }),
   outputSchema: z.object({
     filters: z.object({
@@ -51,6 +57,7 @@ export const getEmployeeTicketsTool = createTool({
     }),
     returnedCount: z.number().int().nonnegative(),
     tickets: z.array(employeeTicketSchema),
+    display: z.enum(["none", "detail", "selector"]),
   }),
   mcp: {
     annotations: {
@@ -61,7 +68,7 @@ export const getEmployeeTicketsTool = createTool({
       openWorldHint: false,
     },
   },
-  execute: async ({ ticketCode, statusScope, category }, context) => {
+  execute: async ({ ticketCode, statusScope, category, purpose }, context) => {
     const employeeId = context?.requestContext?.get("employeeId");
 
     if (!employeeId) {
@@ -77,16 +84,38 @@ export const getEmployeeTicketsTool = createTool({
       category,
     });
 
+    const effectivePurpose =
+      purpose ?? (ticketCode ? "show_to_user" : "background_check");
+
+    let display: "none" | "detail" | "selector" = "none";
+    if (effectivePurpose === "show_to_user") {
+      if (result.filters.ticketCode) {
+        display =
+          result.requestedCodeFound && result.tickets.length === 1
+            ? "detail"
+            : "none";
+      } else if (result.tickets.length === 1) {
+        display = "detail";
+      } else if (result.tickets.length > 1) {
+        display = "selector";
+      }
+    }
+
     context?.observe?.log?.("info", "employee_tickets_loaded", {
       employeeId,
       ticketCode: result.filters.ticketCode,
       statusScope: result.filters.statusScope,
       category: result.filters.category,
+      purpose: effectivePurpose,
+      display,
       requestedCodeFound: result.requestedCodeFound,
       returnedCount: result.returnedCount,
       ticketCodes: result.tickets.map((ticket) => ticket.code),
     });
 
-    return result;
+    return {
+      ...result,
+      display,
+    };
   },
 });

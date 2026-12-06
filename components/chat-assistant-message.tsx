@@ -4,27 +4,18 @@ import ChatAskUserPrompt from "@/components/chat-ask-user-prompt";
 import ChatToolSteps from "@/components/chat-tool-steps";
 import TicketCard from "@/components/ticket-card";
 import TicketSelectorCard from "@/components/ticket-selector-card";
-import {
-  extractSuspendedRunId,
-  extractTicketCodeFromText,
-  isNamedToolPart,
-  resolveAssistantTicketDisplay,
-  toTicketSelectorItems,
-} from "@/lib/chat-message-parts";
+import type { NexoUIMessage, SuspendedToolCallData } from "@/types/chat";
 import type { TicketDraftDecision } from "@/types/definitions";
-import type { UIMessage } from "ai";
 import { Streamdown } from "streamdown";
 
 export default function ChatAssistantMessage({
   message,
-  laterMessages = [],
   isLastMessage,
   disabled = false,
   onSelectOption,
   onDraftDecision,
 }: {
-  message: UIMessage;
-  laterMessages?: readonly UIMessage[];
+  message: NexoUIMessage;
   isLastMessage: boolean;
   disabled?: boolean;
   onSelectOption?: (label: string, runId?: string) => void;
@@ -34,24 +25,57 @@ export default function ChatAssistantMessage({
     editNotes?: string,
   ) => void;
 }) {
-  const {
-    detailTicket,
-    draftTicket,
-    selectorTickets,
-    pairedTicketAskUserPart,
-    pairedTicketAskUserInput,
-    selectedTicketCode,
-    hasAssistantBubble,
-  } = resolveAssistantTicketDisplay(message, laterMessages);
+  const suspendedByToolCallId = new Map<string, SuspendedToolCallData>();
+  for (const part of message.parts) {
+    if (part.type === "data-tool-call-suspended" && part.data.toolCallId) {
+      suspendedByToolCallId.set(part.data.toolCallId, part.data);
+    }
+  }
 
-  const isDraftActionable =
-    draftTicket?.state === "pending" && isLastMessage && !disabled;
+  const hasAssistantBubble = message.parts.some(
+    (part) =>
+      (part.type === "text" && part.text.trim().length > 0) ||
+      (part.type === "tool-askUserTool" &&
+        (part.state === "input-available" ||
+          part.state === "output-available") &&
+        Boolean(part.input.question)),
+  );
 
   return (
     <div className="flex w-full flex-col gap-1.5">
       <ChatToolSteps messageId={message.id} parts={message.parts} />
 
-      {detailTicket && <TicketCard ticket={detailTicket} />}
+      {message.parts.map((part, index) => {
+        if (
+          part.type === "tool-createTicketTool" &&
+          part.state === "output-available" &&
+          part.output.outcome === "created" &&
+          part.output.ticket
+        ) {
+          return (
+            <TicketCard
+              key={`${message.id}-created-${index}`}
+              ticket={part.output.ticket}
+            />
+          );
+        }
+
+        if (
+          part.type === "tool-getEmployeeTicketsTool" &&
+          part.state === "output-available" &&
+          part.output.display === "detail" &&
+          part.output.tickets[0]
+        ) {
+          return (
+            <TicketCard
+              key={`${message.id}-ticket-${index}`}
+              ticket={part.output.tickets[0]}
+            />
+          );
+        }
+
+        return null;
+      })}
 
       {hasAssistantBubble && (
         <div className="flex w-full max-w-150 flex-col gap-3 rounded-xl rounded-tl-sm border border-rule bg-paper px-4 py-3 text-[14.5px] leading-normal text-ink">
@@ -66,21 +90,15 @@ export default function ChatAssistantMessage({
               );
             }
 
-            if (isNamedToolPart(part, "tool-askUserTool")) {
-              const askUserRunId = extractSuspendedRunId(
-                message,
-                part.toolCallId,
-              );
+            if (part.type === "tool-askUserTool") {
+              const runId = suspendedByToolCallId.get(part.toolCallId)?.runId;
 
               return (
                 <ChatAskUserPrompt
                   key={`${message.id}-${index}`}
                   part={part}
-                  delegatedToSelector={
-                    Boolean(selectorTickets) && part === pairedTicketAskUserPart
-                  }
                   disabled={disabled || !isLastMessage}
-                  runId={askUserRunId}
+                  runId={runId}
                   onSelectOption={onSelectOption}
                 />
               );
@@ -91,52 +109,65 @@ export default function ChatAssistantMessage({
         </div>
       )}
 
-      {draftTicket && (
-        <TicketCard
-          draft={draftTicket.draft}
-          draftState={draftTicket.state}
-          disabled={!isDraftActionable}
-          shortcutEnabled={isDraftActionable}
-          onConfirm={() => onDraftDecision?.("confirm", draftTicket.runId)}
-          onEdit={(editNotes) =>
-            onDraftDecision?.("edit", draftTicket.runId, editNotes)
-          }
-          onCancel={() => onDraftDecision?.("cancel", draftTicket.runId)}
-        />
-      )}
+      {message.parts.map((part, index) => {
+        if (
+          part.type === "tool-createTicketTool" &&
+          part.state === "input-available"
+        ) {
+          const suspended = suspendedByToolCallId.get(part.toolCallId);
+          const payload = suspended?.suspendPayload;
+          if (!payload || !("draft" in payload)) return null;
 
-      {selectorTickets && (
-        <TicketSelectorCard
-          items={toTicketSelectorItems(selectorTickets)}
-          selectedCode={selectedTicketCode}
-          disabled={disabled || !isLastMessage || Boolean(selectedTicketCode)}
-          onSelect={(code) => {
-            const selected = selectorTickets.find(
-              (ticket) => ticket.code === code,
-            );
-            if (!selected) return;
+          const isPending = isLastMessage && !suspended.resumed;
+          const isActionable = isPending && !disabled;
 
-            const matchingOption = pairedTicketAskUserInput?.options?.find(
-              (option) =>
-                extractTicketCodeFromText(option.label) === code.toUpperCase(),
-            );
+          return (
+            <TicketCard
+              key={`${message.id}-draft-${index}`}
+              draft={payload.draft}
+              draftState={isPending ? "pending" : "answered"}
+              disabled={!isActionable}
+              shortcutEnabled={isActionable}
+              onConfirm={() => onDraftDecision?.("confirm", suspended.runId)}
+              onEdit={(editNotes) =>
+                onDraftDecision?.("edit", suspended.runId, editNotes)
+              }
+              onCancel={() => onDraftDecision?.("cancel", suspended.runId)}
+            />
+          );
+        }
 
-            const label =
-              matchingOption?.label ?? `${selected.code} · ${selected.title}`;
-            const pairedRunId = pairedTicketAskUserPart
-              ? extractSuspendedRunId(
-                  message,
-                  pairedTicketAskUserPart.toolCallId,
-                )
-              : undefined;
-            const shouldResume =
-              pairedTicketAskUserPart?.state === "input-available" &&
-              Boolean(pairedRunId);
+        if (
+          part.type === "tool-getEmployeeTicketsTool" &&
+          part.state === "output-available" &&
+          part.output.display === "selector" &&
+          part.output.tickets.length > 0
+        ) {
+          const tickets = part.output.tickets;
 
-            onSelectOption?.(label, shouldResume ? pairedRunId : undefined);
-          }}
-        />
-      )}
+          return (
+            <TicketSelectorCard
+              key={`${message.id}-selector-${index}`}
+              items={tickets.map((ticket) => ({
+                code: ticket.code,
+                title: ticket.title,
+                statusLabel: ticket.statusLabel,
+                statusTone: ticket.statusTone,
+                date: ticket.openedAt.split(",")[0] ?? ticket.openedAt,
+              }))}
+              disabled={disabled || !isLastMessage}
+              onSelect={(code) => {
+                const selected = tickets.find((ticket) => ticket.code === code);
+                if (!selected) return;
+
+                onSelectOption?.(`${selected.code} · ${selected.title}`);
+              }}
+            />
+          );
+        }
+
+        return null;
+      })}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { NexoUIMessage } from "@/types/chat";
 import type { TicketDraftDecision } from "@/types/definitions";
 import ChatComposer from "@/ui/chat-composer";
 import ChatMessageThread from "@/ui/chat-message-thread";
@@ -11,28 +12,30 @@ import { useEffect } from "react";
 
 export default function EmployeeChatWorkspace() {
   const router = useRouter();
-  const { messages, setMessages, sendMessage, status } = useChat({
-    transport: new DefaultChatTransport({
-      api: "/api/chat",
-      prepareSendMessagesRequest: ({ messages, body }) => {
-        const resume = body?.resume as
-          | { runId: string; resumeData: unknown }
-          | undefined;
+  const { messages, setMessages, sendMessage, status } = useChat<NexoUIMessage>(
+    {
+      transport: new DefaultChatTransport<NexoUIMessage>({
+        api: "/api/chat",
+        prepareSendMessagesRequest: ({ messages, body }) => {
+          const resume = body?.resume as
+            | { runId: string; resumeData: unknown }
+            | undefined;
 
-        if (resume) {
-          return {
-            body: {
-              messages,
-              runId: resume.runId,
-              resumeData: resume.resumeData,
-            },
-          };
-        }
+          if (resume) {
+            return {
+              body: {
+                messages,
+                runId: resume.runId,
+                resumeData: resume.resumeData,
+              },
+            };
+          }
 
-        return { body: { messages } };
-      },
-    }),
-  });
+          return { body: { messages } };
+        },
+      }),
+    },
+  );
 
   useEffect(() => {
     let active = true;
@@ -48,7 +51,7 @@ export default function EmployeeChatWorkspace() {
 
       if (!res.ok) return;
 
-      const data = await res.json();
+      const data = (await res.json()) as NexoUIMessage[];
       if (active && Array.isArray(data)) {
         setMessages(data);
       }
