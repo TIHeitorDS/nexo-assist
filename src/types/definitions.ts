@@ -163,6 +163,8 @@ export interface ChatComposerProps {
   disabled?: boolean;
   placeholder?: string;
   onSend?: (text: string) => void;
+  onDraftChange?: (value: string) => void;
+  onBlur?: () => void;
 }
 
 // Employees & Analyst
@@ -497,3 +499,12 @@ export interface AnalystConversation {
   dayLabel: string;
   messages: readonly AnalystChatMessage[];
 }
+
+export interface ConversationTypingState {
+  conversationId: string;
+  employeeId: string;
+  isTyping: boolean;
+  updatedAt: string;
+}
+
+export type AnalystTypingMap = Record<string, ConversationTypingState>;

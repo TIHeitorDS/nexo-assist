@@ -2,6 +2,7 @@
 
 import type {
   AnalystConversation,
+  AnalystTypingMap,
   ConversationFilter,
   ConversationTagTone,
   Employee,
@@ -33,6 +34,7 @@ interface FilterOption {
 interface AnalystChatListProps {
   conversations: readonly AnalystConversation[];
   employeesById: Record<string, Employee>;
+  typingByConversation?: AnalystTypingMap;
   selectedConversationId: string;
   onSelectConversation: (conversationId: string) => void;
   activeFilter: ConversationFilter;
@@ -51,6 +53,7 @@ interface AnalystChatListProps {
 export default function AnalystChatList({
   conversations,
   employeesById,
+  typingByConversation,
   selectedConversationId,
   onSelectConversation,
   activeFilter,
@@ -184,6 +187,9 @@ export default function AnalystChatList({
 
             const isSelected = conversation.id === selectedConversationId;
             const hasUnread = conversation.unreadCount > 0;
+            const isEmployeeTyping = Boolean(
+              typingByConversation?.[conversation.id]?.isTyping,
+            );
             const showDivider = !isSelected && index < conversations.length - 1;
 
             return (
@@ -204,7 +210,7 @@ export default function AnalystChatList({
                   className="relative flex size-11.5 shrink-0 items-center justify-center rounded-full text-[15.5px] font-semibold"
                 >
                   <span>{employee.initials}</span>
-                  {employee.online && (
+                  {(employee.online || isEmployeeTyping) && (
                     <span
                       aria-hidden="true"
                       className={`absolute right-0 bottom-0 size-2.75 rounded-full bg-success ring-2 ${
@@ -241,9 +247,15 @@ export default function AnalystChatList({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <Streamdown className="min-w-0 flex-1 truncate text-[13.5px] text-ink-3">
-                      {conversation.lastMessagePreview}
-                    </Streamdown>
+                    {isEmployeeTyping ? (
+                      <span className="min-w-0 flex-1 truncate text-[13.5px] italic text-success-text">
+                        digitando…
+                      </span>
+                    ) : (
+                      <Streamdown className="min-w-0 flex-1 truncate text-[13.5px] text-ink-3">
+                        {conversation.lastMessagePreview}
+                      </Streamdown>
+                    )}
 
                     {hasUnread && (
                       <span
