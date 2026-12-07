@@ -3,7 +3,9 @@
 import type {
   AnalystConversation,
   AnalystProfile,
+  AnalystTypingMap,
   ConversationFilter,
+  ConversationTypingState,
   Employee,
   ServiceTicket,
 } from "@/src/types/definitions";
@@ -13,7 +15,7 @@ import AnalystConversationPane, {
 } from "@/src/ui/analyst-conversation-pane";
 import AnalystTicketHistoryDrawer from "@/src/ui/analyst-ticket-history-drawer";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 interface AnalystConversationsWorkspaceProps {
   analyst: AnalystProfile;
@@ -71,6 +73,8 @@ export default function AnalystConversationsWorkspace({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [focusedTicketByConversation, setFocusedTicketByConversation] =
     useState<Record<string, string>>({});
+  const [typingByConversation, setTypingByConversation] =
+    useState<AnalystTypingMap>({});
 
   const isSubmittingAction = pendingAction !== null;
 
@@ -115,6 +119,17 @@ export default function AnalystConversationsWorkspace({
     }
   }, [router]);
 
+  const isSubmittingActionRef = useRef(isSubmittingAction);
+  const refreshFromServerRef = useRef(refreshFromServer);
+
+  useEffect(() => {
+    isSubmittingActionRef.current = isSubmittingAction;
+  }, [isSubmittingAction]);
+
+  useEffect(() => {
+    refreshFromServerRef.current = refreshFromServer;
+  }, [refreshFromServer]);
+
   useEffect(() => {
     const intervalId = window.setInterval(() => {
       if (document.visibilityState !== "visible" || isSubmittingAction) return;
@@ -125,6 +140,71 @@ export default function AnalystConversationsWorkspace({
       window.clearInterval(intervalId);
     };
   }, [isSubmittingAction, refreshFromServer]);
+
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+
+    const source = new EventSource("/api/analyst/conversations/events");
+
+    const handleSnapshot = (event: MessageEvent<string>) => {
+      try {
+        const snapshot = JSON.parse(event.data) as AnalystTypingMap;
+        if (snapshot && typeof snapshot === "object") {
+          setTypingByConversation(snapshot);
+        }
+      } catch {
+        // Ignora payloads malformados no stream SSE.
+      }
+    };
+
+    const handleTyping = (event: MessageEvent<string>) => {
+      try {
+        const state = JSON.parse(event.data) as ConversationTypingState;
+        if (!state || typeof state.conversationId !== "string") return;
+
+        setTypingByConversation((current) => {
+          if (state.isTyping) {
+            return {
+              ...current,
+              [state.conversationId]: state,
+            };
+          }
+
+          if (!(state.conversationId in current)) {
+            return current;
+          }
+
+          const next = { ...current };
+          delete next[state.conversationId];
+          return next;
+        });
+      } catch {
+        // Ignora payloads malformados no stream SSE.
+      }
+    };
+
+    const handleConversationUpdated = () => {
+      if (isSubmittingActionRef.current) return;
+      void refreshFromServerRef.current();
+    };
+
+    source.addEventListener("snapshot", handleSnapshot as EventListener);
+    source.addEventListener("typing", handleTyping as EventListener);
+    source.addEventListener(
+      "conversation_updated",
+      handleConversationUpdated as EventListener,
+    );
+
+    return () => {
+      source.removeEventListener("snapshot", handleSnapshot as EventListener);
+      source.removeEventListener("typing", handleTyping as EventListener);
+      source.removeEventListener(
+        "conversation_updated",
+        handleConversationUpdated as EventListener,
+      );
+      source.close();
+    };
+  }, []);
 
   const filterCounts = useMemo(
     () => ({
@@ -317,6 +397,7 @@ export default function AnalystConversationsWorkspace({
       <AnalystChatList
         conversations={filteredConversations}
         employeesById={employeesById}
+        typingByConversation={typingByConversation}
         selectedConversationId={activeConversation.id}
         onSelectConversation={handleSelectConversation}
         activeFilter={activeFilter}

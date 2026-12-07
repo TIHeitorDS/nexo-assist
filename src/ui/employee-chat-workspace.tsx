@@ -1,5 +1,6 @@
 "use client";
 
+import { useEmployeeTyping } from "@/src/hooks/use-employee-typing";
 import type { NexoUIMessage } from "@/src/types/chat";
 import type {
   ConversationHandoffState,
@@ -210,6 +211,9 @@ export default function EmployeeChatWorkspace() {
   const isPaused = isWaitingAnalyst || isAssumedByAnalyst;
   const isAwaitingResponse = status === "submitted" && !isPaused;
   const chatError = parseChatError(error);
+  const { handleDraftChange, stopTyping } = useEmployeeTyping({
+    disabled: isBusy || isLoadingHistory || userMessageCount >= 30,
+  });
 
   // Polling leve enquanto a conversa está pausada para refletir quando o analista
   // assumir, responder ou devolver a conversa ao Nexo Assist.
@@ -227,11 +231,13 @@ export default function EmployeeChatWorkspace() {
   }, [isBusy, isPaused, syncChatFromServer]);
 
   function handleSendText(text: string) {
+    stopTyping();
     clearError();
     void sendMessage({ text });
   }
 
   function handleSelectOption(label: string, runId?: string) {
+    stopTyping();
     clearError();
     if (runId) {
       void sendMessage(undefined, {
@@ -248,6 +254,7 @@ export default function EmployeeChatWorkspace() {
     runId?: string,
     editNotes?: string,
   ) {
+    stopTyping();
     clearError();
     const trimmedNotes = editNotes?.trim();
 
@@ -450,6 +457,8 @@ export default function EmployeeChatWorkspace() {
           disabled={isBusy || isLoadingHistory}
           placeholder={composerPlaceholder}
           onSend={handleSendText}
+          onDraftChange={handleDraftChange}
+          onBlur={() => stopTyping()}
         />
       </main>
     </>

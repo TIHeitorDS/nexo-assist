@@ -10,6 +10,8 @@ export default function ChatComposer({
   disabled = false,
   placeholder = "Escreva para o Nexo…",
   onSend,
+  onDraftChange,
+  onBlur,
 }: ChatComposerProps) {
   const [text, setText] = useState("");
 
@@ -37,7 +39,12 @@ export default function ChatComposer({
             type="text"
             value={text}
             disabled={isDisabled}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setText(nextValue);
+              onDraftChange?.(nextValue);
+            }}
+            onBlur={() => onBlur?.()}
             placeholder={
               isLimitReached
                 ? "Limite de mensagens desta sessão atingido"

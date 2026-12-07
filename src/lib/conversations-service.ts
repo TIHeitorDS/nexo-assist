@@ -6,6 +6,10 @@ import {
   findAnalystById,
 } from "@/src/data/employees-data";
 import { extractDecisionFromMastraParts } from "@/src/lib/agent-decisions";
+import {
+  getEmployeeThreadScope,
+  type EmployeeThreadScope,
+} from "@/src/lib/conversation-scope";
 import { CONVERSATION_STATES_TABLE, getDb } from "@/src/lib/db";
 import type { NexoMessageMetadata, NexoUIMessage } from "@/src/types/chat";
 import type {
@@ -42,21 +46,8 @@ interface ConversationStateRow {
   payload: string | ConversationHandoffState;
 }
 
-export interface EmployeeThreadScope {
-  threadId: string;
-  resourceId: string;
-  conversationId: string;
-}
-
-export function getEmployeeThreadScope(
-  employeeId: string,
-): EmployeeThreadScope {
-  return {
-    threadId: `nexo-assist-chat-${employeeId}`,
-    resourceId: employeeId,
-    conversationId: `conv-${employeeId.replace(/^emp-/, "")}`,
-  };
-}
+export { getEmployeeThreadScope };
+export type { EmployeeThreadScope };
 
 export function resolveEmployeeIdFromConversationId(
   conversationId: string,

@@ -9,6 +9,10 @@ import {
   isAgentPaused,
   resumeConversationForAgent,
 } from "@/src/lib/conversations-service";
+import {
+  notifyConversationUpdated,
+  setEmployeeTyping,
+} from "@/src/lib/typing-store";
 import { mastra } from "@/src/mastra";
 import type { NexoAssistRequestContext } from "@/src/mastra/request-context";
 import { handleChatStream } from "@mastra/ai-sdk";
@@ -83,6 +87,8 @@ export async function POST(req: Request) {
     const { requestContext: _clientRequestContext, ...params } = body;
     void _clientRequestContext;
 
+    setEmployeeTyping(employee.id, false);
+
     const conversationState = await getConversationState(employee.id);
     if (isAgentPaused(conversationState.mode)) {
       const latestUserText = extractLatestUserText(params.messages);
@@ -91,6 +97,7 @@ export async function POST(req: Request) {
           employeeId: employee.id,
           text: latestUserText,
         });
+        notifyConversationUpdated(employee.id);
       }
 
       const emptyStream = createUIMessageStream({
