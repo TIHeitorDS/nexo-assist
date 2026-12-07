@@ -2,6 +2,8 @@
 
 O **Nexo Assist** é um agente conversacional de atendimento para o service desk de TI da Nexo. Em vez de abrir chamados por formulários manuais, o funcionário descreve o problema ou solicitação em linguagem natural no chat e o agente consulta a central de ajuda, verifica chamados existentes, calcula prazos (SLA), propõe rascunhos para confirmação antes de criar ou atualizar chamados e encaminha casos sensíveis para um analista humano com todo o contexto — exibindo de forma transparente o que entendeu, qual ação tomou, com qual grau de segurança e por quê.
 
+> **Aplicação em produção:** [https://nexo-assist.amplify.app/](https://nexo-assist.amplify.app/)
+
 ## Sumário
 
 - [Pré-requisitos](#pré-requisitos)
